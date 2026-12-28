@@ -1,3 +1,5 @@
+<img src="custom_components/utility_bills/brand/icon.png" width="96" alt="">
+
 # Utility Bills for Home Assistant
 
 Upload your household bills to Home Assistant, let it read them, and see what your home
@@ -37,14 +39,14 @@ The page is in English and Polish, and follows your Home Assistant theme, dark m
 
 You need Home Assistant 2026.10 or newer and an administrator account.
 
-1. Copy `custom_components/utility_bills` into the `custom_components` folder next to your
-   `configuration.yaml`.
-2. Restart Home Assistant.
+1. Go to **Settings > Marketplace**, select **Add from link**, and enter
+   `https://github.com/mwalasz/home-bills`. This needs Home Assistant 2026.11 or newer.
+2. Install **Utility Bills**, and restart Home Assistant.
 3. Go to **Settings > Devices & services > Add integration**, and select **Utility Bills**.
 
 **Bills** then appears in the sidebar. The [installation guide](docs/installation.md) has
-every step for Home Assistant OS and Docker, and covers updating, removing and common
-problems.
+every step, and covers installing by hand on Home Assistant OS and Docker, automatic updates,
+removing and common problems.
 
 ## How to use it
 
@@ -168,6 +170,14 @@ pip install pytest-homeassistant-custom-component pypdfium2 reportlab
 pytest
 ```
 
+To release a version, raise it in `manifest.json` and `const.py`, and describe it in
+[`CHANGELOG.md`](CHANGELOG.md). When that reaches `main`, the tag and the release are created
+automatically.
+
 The sample bills in the tests use the DejaVu fonts from `/usr/share/fonts/truetype/dejavu`.
 `frontend/ocr` contains [tesseract.js](https://github.com/naptha/tesseract.js) and its Polish
 and English language data, under the Apache 2.0 license.
+
+## License
+
+[MIT](LICENSE)

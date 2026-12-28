@@ -1,0 +1,31 @@
+name: Validate
+
+# The checks that Home Assistant and the Marketplace (HACS) run on an integration.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # When the repository is made public
+  public:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: home-assistant/actions/hassfest@master
+  hacs:
+    # The HACS action refuses private repositories
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          comment: "false"

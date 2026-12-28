@@ -1,0 +1,27 @@
+name: Release
+
+# Tags and releases a new version once it is on main. To make a release, raise the version in
+# manifest.json and const.py, and describe it in CHANGELOG.md.
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/utility_bills/manifest.json
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag and release the version in the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/release.sh

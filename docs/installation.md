@@ -1,15 +1,20 @@
 # Installation guide
 
-It takes about ten minutes. You copy one folder into Home Assistant, restart, and add the
-integration.
+It takes about ten minutes. There are two ways to install:
+
+- [From the Marketplace](#install-from-the-marketplace), which also tells you about new
+  versions. It needs Home Assistant 2026.11 or newer.
+- [By hand](#1-download-the-integration), by copying one folder into Home Assistant.
 
 - [Before you start](#before-you-start)
+- [Install from the Marketplace](#install-from-the-marketplace)
 - [1. Download the integration](#1-download-the-integration)
 - [2. Copy it to Home Assistant](#2-copy-it-to-home-assistant)
 - [3. Restart Home Assistant](#3-restart-home-assistant)
 - [4. Add the integration](#4-add-the-integration)
 - [5. Upload your first bill](#5-upload-your-first-bill)
 - [Update](#update)
+- [Install updates automatically](#install-updates-automatically)
 - [Remove](#remove)
 - [If something does not work](#if-something-does-not-work)
 
@@ -27,13 +32,29 @@ You need:
 
 Make a backup first, in **Settings > System > Backups**.
 
-HACS cannot install this integration while its repository is private, so the files are
-copied by hand.
+## Install from the Marketplace
+
+The Marketplace is built into Home Assistant 2026.11 and newer, and replaces HACS. It can
+only read public repositories, so if you must sign in to see this page, install by hand.
+
+1. Go to **Settings > Marketplace**. On your first visit, read the warning and accept it.
+2. Connect GitHub when asked. You need a free account, and approve the connection on GitHub.
+3. Select **Add from link**, and enter `https://github.com/mwalasz/home-bills`.
+4. Open **Utility Bills** and install it.
+5. Restart Home Assistant, and go on with [step 4](#4-add-the-integration).
+
+If you copied the folder by hand before, follow the same steps. The Marketplace replaces the
+folder, and your bills and settings stay.
+
+On Home Assistant 2026.10 with HACS, add the same address in HACS under **Custom
+repositories**, with the type **Integration**.
 
 ## 1. Download the integration
 
-1. Open the [repository](https://github.com/mwalasz/home-bills) while signed in to GitHub.
-2. Select **Code > Download ZIP**.
+1. Open the [latest release](https://github.com/mwalasz/home-bills/releases/latest) while
+   signed in to GitHub.
+2. Under **Assets**, download `utility_bills-` followed by the version and `.zip`. The
+   **Source code** files work too, but also contain the tests.
 3. Unpack the file on your computer.
 
 In the unpacked folder, find `custom_components/utility_bills`. This is the only folder
@@ -149,7 +170,14 @@ page open until it is done.
 
 ## Update
 
-1. Download the new version, as in step 1.
+If you installed from the Marketplace, new versions appear in **Settings > Updates**. The
+Marketplace looks for them every 48 hours. Install the update, and restart Home Assistant
+when it asks you to.
+
+If you installed by hand:
+
+1. Download the new version, as in step 1. The [changelog](../CHANGELOG.md) lists what is
+   new.
 2. Delete `custom_components/utility_bills` in the configuration folder, and copy the new
    folder in its place. Do not touch the other `utility_bills` folder, which is directly in
    the configuration folder: it holds your bills.
@@ -159,11 +187,38 @@ On Docker, delete the old folder with
 `docker exec homeassistant rm -r /config/custom_components/utility_bills`, and then use the
 same `docker cp` and `docker restart` commands as in step 2.
 
+## Install updates automatically
+
+This works only for an installation from the Marketplace. Go to **Settings > Automations &
+scenes**, create an automation, select **Edit in YAML** in its menu, and paste:
+
+```yaml
+alias: Update Utility Bills at night
+triggers:
+  - trigger: time
+    at: "04:00:00"
+conditions:
+  - condition: state
+    entity_id: update.utility_bills
+    state: "on"
+actions:
+  - action: update.install
+    target:
+      entity_id: update.utility_bills
+  - action: homeassistant.restart
+```
+
+The new version works only after a restart, so this restarts Home Assistant on the nights
+when there is an update. Check the name of the update entity in **Settings > Devices &
+services > Entities**, because it can differ. New versions are then installed before you
+have read what changed.
+
 ## Remove
 
 1. Go to **Settings > Devices & services > Utility Bills**, open the three dots menu of the
    entry, and select **Delete**.
-2. Delete `custom_components/utility_bills`, and restart Home Assistant.
+2. Uninstall **Utility Bills** in the Marketplace, or delete `custom_components/utility_bills`
+   if you installed by hand. Then restart Home Assistant.
 
 Your bills stay. To delete them for good, also delete the `utility_bills` folder and the
 file `.storage/utility_bills` in the configuration folder. Backups can still contain them.
