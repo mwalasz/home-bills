@@ -1,0 +1,84 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Add a Bills page to the sidebar, where you can upload bills and see what they cost."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "admin_only": "Only administrators can see bills",
+          "ai_task_entity": "AI Task entity that reads bills",
+          "keep_file": "What to keep of an uploaded file"
+        },
+        "data_description": {
+          "ai_task_entity": "Leave empty to read bills on your own devices. If you pick an entity, each uploaded file is sent to its AI service as it is, before you can hide anything in it.",
+          "keep_file": "This is the choice preselected when you check a bill. You can change it for each bill."
+        }
+      }
+    }
+  },
+  "device": {
+    "electricity": {
+      "name": "Electricity"
+    },
+    "gas": {
+      "name": "Gas"
+    },
+    "water": {
+      "name": "Water"
+    },
+    "internet": {
+      "name": "Internet and TV"
+    },
+    "heating": {
+      "name": "Heating"
+    },
+    "waste": {
+      "name": "Waste"
+    },
+    "rent": {
+      "name": "Rent"
+    },
+    "phone": {
+      "name": "Phone"
+    },
+    "other": {
+      "name": "Other bills"
+    },
+    "all": {
+      "name": "Bills"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "cost_this_year": {
+        "name": "Cost this year"
+      },
+      "cost_12_months": {
+        "name": "Cost in the last 12 months"
+      },
+      "unpaid": {
+        "name": "Unpaid bills"
+      },
+      "next_due": {
+        "name": "Next payment due"
+      },
+      "latest_bill": {
+        "name": "Latest bill"
+      }
+    }
+  },
+  "selector": {
+    "keep_file": {
+      "options": {
+        "original": "The original",
+        "redacted": "A copy with personal details hidden",
+        "nothing": "No file, only the fields"
+      }
+    }
+  }
+}

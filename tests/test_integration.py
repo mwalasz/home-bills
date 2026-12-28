@@ -1,0 +1,355 @@
+"""The integration inside Home Assistant."""
+
+from __future__ import annotations
+
+import io
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from aiohttp import FormData
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.statistics import statistics_during_period
+from homeassistant.util import dt as dt_util
+from PIL import Image
+from pytest_homeassistant_custom_component.components.recorder.common import (
+    async_wait_recording_done,
+)
+
+from .samples import ELECTRICITY, GAS, PERSONAL, make_pdf
+
+DOMAIN = "utility_bills"
+
+
+def form(data: bytes, name: str = "bill.pdf") -> FormData:
+    """Build an upload."""
+    result = FormData()
+    result.add_field("file", data, filename=name)
+    return result
+
+
+async def upload(client, data: bytes, name: str = "bill.pdf"):
+    """Upload a file."""
+    return await client.post(f"/api/{DOMAIN}/upload", data=form(data, name))
+
+
+async def ws(client, kind: str, **values):
+    """Send a command and return the answer."""
+    await client.send_json_auto_id({"type": f"{DOMAIN}/{kind}", **values})
+    return await client.receive_json()
+
+
+async def test_upload_check_and_statistics(
+    entry, hass, hass_client, hass_ws_client
+) -> None:
+    """The whole way from a PDF to long-term statistics."""
+    client, socket = await hass_client(), await hass_ws_client()
+    response = await upload(client, make_pdf(ELECTRICITY))
+    assert response.status == 200
+    bill = await response.json()
+    assert (bill["status"], bill["source"]) == ("draft", "text")
+    assert (bill["amount"], bill["usage"]) == (423.17, 412)
+    assert hass.states.get("sensor.electricity_latest_bill") is None
+
+    answer = await ws(
+        socket,
+        "save",
+        bill_id=bill["id"],
+        fields={
+            "paid": False,
+            "amount": 610.0,
+            "period_start": "2026-04-01",
+            "period_end": "2026-05-31",
+        },
+    )
+    assert answer["success"], answer
+    assert answer["result"]["status"] == "confirmed"
+    await async_wait_recording_done(hass)
+    await hass.async_block_till_done()
+
+    state = hass.states.get("sensor.electricity_latest_bill")
+    assert float(state.state) == 610
+    assert state.attributes["usage"] == 412
+    assert float(hass.states.get("sensor.bills_unpaid_bills").state) == 610
+    assert hass.states.get("sensor.bills_next_payment_due").state == "2026-06-22"
+
+    async def _statistics():
+        return await get_instance(hass).async_add_executor_job(
+            statistics_during_period,
+            hass,
+            dt_util.utc_from_timestamp(0),
+            None,
+            None,
+            "month",
+            None,
+            {"change"},
+        )
+
+    result = await _statistics()
+    cost = [row["change"] for row in result[f"{DOMAIN}:electricity_cost_pln"]]
+    assert cost == [pytest.approx(300, abs=0.01), pytest.approx(310, abs=0.01)]
+    usage = result[f"{DOMAIN}:electricity_usage_kwh"]
+    assert sum(row["change"] for row in usage) == pytest.approx(412, abs=0.01)
+
+    # Paying and deleting reach the sensors, the statistics and the disk.
+    assert (await ws(socket, "set_paid", bill_id=bill["id"], paid=True))["success"]
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.bills_unpaid_bills").state) == 0
+    path = entry.runtime_data.path(bill)
+    assert path.exists()
+    assert (await ws(socket, "delete", bill_id=bill["id"]))["success"]
+    await async_wait_recording_done(hass)
+    assert not path.exists()
+    assert not await _statistics()
+
+
+async def test_ocr_words(entry, hass, hass_client, hass_ws_client) -> None:
+    """A photo waits for OCR, and its words fill the fields."""
+    client, socket = await hass_client(), await hass_ws_client()
+    buffer = io.BytesIO()
+    Image.new("RGB", (800, 1000), "white").save(buffer, "JPEG")
+    bill = await (await upload(client, buffer.getvalue(), "photo.jpg")).json()
+    assert bill["source"] is None
+
+    page = await client.get(f"/api/{DOMAIN}/{bill['id']}/page/0")
+    assert page.status == 200
+    assert (await client.get(f"/api/{DOMAIN}/{bill['id']}/page/1")).status == 404
+
+    words = []
+    for x, y, text, size in GAS:
+        for word in text.split(" "):
+            width = len(word) * size * 0.6
+            words.append(
+                [
+                    word,
+                    x,
+                    y - size,
+                    x + width,
+                    y,
+                    x / 595,
+                    (y - size) / 842,
+                    min(1, (x + width) / 595),
+                    y / 842,
+                ]
+            )
+            x += width + size * 0.4
+    answer = await ws(socket, "ocr", bill_id=bill["id"], pages=[words])
+    assert answer["success"], answer
+    assert answer["result"]["source"] == "ocr"
+    assert answer["result"]["amount"] == 753.01
+    assert answer["result"]["category"] == "gas"
+
+
+async def test_seller_is_remembered(entry, hass, hass_client, hass_ws_client) -> None:
+    """A correction carries over to the next bill of the same seller."""
+    client, socket = await hass_client(), await hass_ws_client()
+    bill = await (await upload(client, make_pdf(ELECTRICITY))).json()
+    fields = {"provider": "My power company", "category": "other"}
+    assert (await ws(socket, "save", bill_id=bill["id"], fields=fields))["success"]
+    second = make_pdf([*ELECTRICITY, (40, 500, "Kolejna faktura", 9)])
+    bill = await (await upload(client, second)).json()
+    assert (bill["provider"], bill["category"]) == ("My power company", "other")
+
+
+async def test_rejected_files(entry, hass, hass_client) -> None:
+    """Duplicates, unknown types, broken and oversized files are refused."""
+    client = await hass_client()
+    data = make_pdf(GAS)
+    first = await (await upload(client, data)).json()
+    again = await upload(client, data)
+    assert again.status == 409
+    assert (await again.json())["duplicate_of"] == first["id"]
+    assert (await upload(client, b"<html>", "x.pdf")).status == 400
+    assert (await upload(client, b"%PDF-1.4 broken")).status == 400
+    with patch("custom_components.utility_bills.api.MAX_FILE_SIZE", 10):
+        assert (await upload(client, data)).status == 413
+    assert len(entry.runtime_data.bills) == 1
+    assert len(list(entry.runtime_data.folder.iterdir())) == 1
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"amount": 5.0},
+        {"category": "gas", "amount": 5.0},
+        {"category": "gas", "amount": 5.0, "period_start": "2026-01-01"},
+        {
+            "category": "gas",
+            "amount": 5.0,
+            "period_start": "2026-02-01",
+            "period_end": "2026-01-01",
+        },
+        {"category": "gas", "amount": 5.0, "issue_date": "2026-01-01", "usage": 3},
+        {"category": "spaceship"},
+        {"amount": "NaN"},
+    ],
+)
+async def test_invalid_fields(entry, hass, hass_ws_client, fields) -> None:
+    """A bill that cannot be counted is not saved."""
+    answer = await ws(await hass_ws_client(), "save", fields=fields)
+    assert not answer["success"]
+    assert not entry.runtime_data.bills
+
+
+async def test_access(
+    entry,
+    hass,
+    hass_client,
+    hass_client_no_auth,
+    hass_ws_client,
+    hass_read_only_access_token,
+) -> None:
+    """Only administrators see bills, until the option allows everyone."""
+    bill = await (await upload(await hass_client(), make_pdf(GAS))).json()
+    url = f"/api/{DOMAIN}/{bill['id']}/file"
+    assert (await (await hass_client_no_auth()).get(url)).status == 401
+
+    member = await hass_client(hass_read_only_access_token)
+    socket = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await member.get(url)).status == 403
+    assert (await upload(member, b"")).status == 403
+    assert (await ws(socket, "subscribe"))["error"]["code"] == "unauthorized"
+
+    hass.config_entries.async_update_entry(entry, options={"admin_only": False})
+    await hass.async_block_till_done()
+    assert (await ws(socket, "subscribe"))["success"]
+    event = await socket.receive_json()
+    assert [item["id"] for item in event["event"]["bills"]] == [bill["id"]]
+
+
+async def test_ai_result_and_fallback(entry, hass, hass_client) -> None:
+    """The AI fields are used when valid, and local reading when it fails."""
+    client = await hass_client()
+    object.__setattr__(entry, "options", {"ai_task_entity": "ai_task.test"})
+    target = "homeassistant.components.ai_task.async_generate_data"
+
+    result = SimpleNamespace(
+        data={
+            "category": "gas",
+            "amount": 12.5,
+            "issue_date": "soon",
+            "currency": "EUR",
+            "status": "confirmed",
+        }
+    )
+
+    with patch(target, return_value=result) as call:
+        bill = await (await upload(client, make_pdf(ELECTRICITY))).json()
+    assert call.call_args.kwargs["entity_id"] == "ai_task.test"
+    assert (bill["source"], bill["amount"], bill["currency"]) == ("ai", 12.5, "EUR")
+    assert (bill["status"], bill["issue_date"]) == ("draft", None)
+
+    with patch(target, side_effect=TimeoutError("slow")):
+        bill = await (await upload(client, make_pdf(GAS))).json()
+    assert (bill["source"], bill["amount"]) == ("text", 753.01)
+    assert "slow" in bill["ai_error"]
+
+
+async def test_keep_redacted_copy(entry, hass, hass_client, hass_ws_client) -> None:
+    """The original is replaced, and drafts leave no personal data behind."""
+    client, socket = await hass_client(), await hass_ws_client()
+    data = make_pdf(PERSONAL)
+    bill = await (await upload(client, data, "90012345.pdf")).json()
+    assert bill["candidates"]["amounts"]
+    boxes = (await ws(socket, "find_personal", bill_id=bill["id"]))["result"]
+    assert boxes == bill["personal"] != [[]]
+
+    request = {"bill_id": bill["id"], "fields": {}, "keep_file": "redacted"}
+    answer = await ws(socket, "save", **request, boxes=[[]])
+    assert answer["error"]["message"] == "Mark at least one area to hide"
+    assert entry.runtime_data.bills[bill["id"]]["status"] == "draft"
+
+    answer = await ws(socket, "save", **request, boxes=boxes)
+    assert answer["success"], answer
+    saved = answer["result"]
+    assert (saved["file"]["name"], saved["file"]["redacted"]) == ("bill.pdf", True)
+    assert not {"candidates", "personal", "ai_error"} & saved.keys()
+    files = list(entry.runtime_data.folder.iterdir())
+    assert len(files) == 1
+    assert files[0].read_bytes() != data
+    assert (await client.get(f"/api/{DOMAIN}/{bill['id']}/page/0")).status == 200
+    assert (await upload(client, data)).status == 409
+
+
+async def test_keep_no_file(entry, hass, hass_client, hass_ws_client) -> None:
+    """Only the fields stay, and the same file is still recognised."""
+    client, socket = await hass_client(), await hass_ws_client()
+    data = make_pdf(PERSONAL)
+    bill = await (await upload(client, data)).json()
+    answer = await ws(
+        socket, "save", bill_id=bill["id"], fields={}, keep_file="nothing"
+    )
+    assert answer["result"]["file"] is None
+    assert not list(entry.runtime_data.folder.iterdir())
+    assert (await client.get(f"/api/{DOMAIN}/{bill['id']}/file")).status == 404
+    assert (await upload(client, data)).status == 409
+
+
+async def test_failed_copy_saves_nothing(
+    entry, hass, hass_client, hass_ws_client
+) -> None:
+    """A bill never claims to be hidden when it is not."""
+    client, socket = await hass_client(), await hass_ws_client()
+    bill = await (await upload(client, make_pdf(PERSONAL))).json()
+    target = "custom_components.utility_bills.documents.redact"
+    with patch(target, side_effect=OSError("disk full")):
+        answer = await ws(
+            socket,
+            "save",
+            bill_id=bill["id"],
+            fields={},
+            keep_file="redacted",
+            boxes=[[[0, 0, 1, 0.5]]],
+        )
+    assert not answer["success"]
+    assert entry.runtime_data.bills[bill["id"]]["status"] == "draft"
+    assert entry.runtime_data.path(bill).exists()
+
+
+async def test_uncounted_bill(entry, hass, hass_client, hass_ws_client) -> None:
+    """A bill kept out of the statistics may lack an amount, and is remembered."""
+    client, socket = await hass_client(), await hass_ws_client()
+    bill = await (await upload(client, make_pdf(ELECTRICITY))).json()
+    fields = {"count_cost": False, "amount": None}
+    answer = await ws(socket, "save", bill_id=bill["id"], fields=fields)
+    assert answer["success"], answer
+    await async_wait_recording_done(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.electricity_latest_bill").state == "unknown"
+    assert float(hass.states.get("sensor.bills_cost_this_year").state) == 0
+
+    second = make_pdf([*ELECTRICITY, (40, 500, "Kolejna faktura", 9)])
+    bill = await (await upload(client, second)).json()
+    assert (bill["count_cost"], bill["count_usage"]) == (False, True)
+
+
+async def test_bills_of_the_first_version(entry, hass, hass_storage) -> None:
+    """Bills saved by 0.1.0 load, count, and keep their file."""
+    manager = entry.runtime_data
+    await manager.async_save(
+        None, {"category": "gas", "amount": 50.0, "issue_date": "2026-05-01"}
+    )
+    stored = hass_storage[DOMAIN]["data"]["bills"][0]
+    for key in ("count_cost", "count_usage", "file_hash"):
+        del stored[key]
+    stored["file"] = {"name": "a.pdf", "mime": "application/pdf", "sha256": "abc"}
+    await manager.async_load()
+    (bill,) = manager.bills.values()
+    assert (bill["count_cost"], bill["count_usage"]) == (True, True)
+    assert bill["file_hash"] == "abc"
+
+
+async def test_options(entry, hass, hass_ws_client) -> None:
+    """The choice made in the options reaches the page."""
+    socket = await hass_ws_client()
+    assert (await ws(socket, "subscribe"))["success"]
+    assert (await socket.receive_json())["event"]["keep_file"] == "redacted"
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert flow["type"] == "form"
+    options = {"admin_only": True, "keep_file": "nothing"}
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], options)
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    socket = await hass_ws_client()
+    assert (await ws(socket, "subscribe"))["success"]
+    assert (await socket.receive_json())["event"]["keep_file"] == "nothing"
