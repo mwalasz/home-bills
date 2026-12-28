@@ -19,9 +19,9 @@ from .const import (
     CONF_AI_TASK_ENTITY,
     CONF_KEEP_FILE,
     DEFAULT_ADMIN_ONLY,
+    DEFAULT_KEEP_FILE,
     DOMAIN,
     KEEP_FILE_CHOICES,
-    KEEP_ORIGINAL,
 )
 
 
@@ -60,7 +60,7 @@ class BillsOptionsFlow(OptionsFlow):
                     CONF_ADMIN_ONLY, default=DEFAULT_ADMIN_ONLY
                 ): selector.BooleanSelector(),
                 vol.Required(
-                    CONF_KEEP_FILE, default=KEEP_ORIGINAL
+                    CONF_KEEP_FILE, default=DEFAULT_KEEP_FILE
                 ): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=list(KEEP_FILE_CHOICES), translation_key=CONF_KEEP_FILE

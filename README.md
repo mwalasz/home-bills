@@ -12,6 +12,8 @@ photo), check what was read from them, and follow cost and usage over time.
   neither, and the next bill from the same seller starts with the same choice.
 - **Personal details.** For each bill you keep the original, a copy with details blacked
   out, or no file at all. See [Personal details](#personal-details).
+- **Finding bills.** Sort the list, filter it by date, category, provider and payment, and see
+  when each bill is due. The unpaid figure on the overview opens the bills to pay.
 - **Statistics.** Cost by month and category, this year against the last, usage, price
   per unit, unpaid and overdue bills. A bill is spread evenly over the days it covers.
 - **In the rest of Home Assistant.** Sensors for dashboards and automations, and long-term
@@ -31,7 +33,8 @@ services**. The guide also covers updating, removing and common problems.
 In **Settings > Devices & services > Utility Bills > Configure**:
 
 - **Only administrators can see bills** (on by default). Sensors are visible to everyone.
-- **What to keep of an uploaded file** (the original by default). This is the choice
+- **What to keep of an uploaded file** (a copy with personal details
+  hidden by default). This is the choice
   preselected when you check a bill.
 - **AI Task entity that reads bills** (empty by default). If you pick one, every uploaded
   file is sent to that AI service as it is, before you can hide anything in it. If it fails, the bill is read locally instead.
@@ -46,6 +49,8 @@ found, so drag across them yourself.
 The copy is made of page images with black areas drawn into them. It has no text layer and
 no metadata of the original, such as where a photo was taken, and its name is replaced. The
 original is deleted. Pages after the tenth are not in the copy.
+
+If nothing is marked, you are asked before the original is kept.
 
 Until you confirm a bill, its original and the values found on it are stored. A deleted
 original can still be in backups made while it existed.

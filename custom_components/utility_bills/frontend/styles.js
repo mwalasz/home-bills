@@ -45,6 +45,16 @@ details { margin-top:12px; } summary { cursor:pointer; color:var(--muted); font-
 .scroll { overflow-x:auto; } table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
 th { text-align:left; font-weight:500; color:var(--muted); font-size:12px; } th, td { padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
 details td:not(:first-child), details th:not(:first-child), .num { text-align:right; }
+.filters { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap:12px; } [hidden] { display:none !important; }
+.summary { align-items:center; margin-bottom:8px; min-height:40px; }
+.list { container-type:inline-size; } .list table { table-layout:auto; } .list td { white-space:normal; overflow-wrap:anywhere; } .list td.num, .list .c-date, .list .c-due, .list td button { white-space:nowrap; overflow-wrap:normal; }
+.list th button span { margin-left:4px; } .list th button { min-height:32px; padding:0; border:0; border-radius:4px; font-weight:inherit; font-size:inherit; white-space:nowrap; } .list .c-category { width:13%; } .list .c-provider { width:23%; } .list .c-period { width:17%; }
+.clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; } small.c-small { display:none; }
+@container (max-width:1000px) { .c-period { display:none; } }
+@container (max-width:800px) { .c-usage { display:none; } }
+@container (max-width:640px) { .list .c-category { width:auto; } .c-date, .c-provider, .c-due { display:none; } small.c-small { display:block; } small.c-small.clamp { display:-webkit-box; } .list th, .list td { padding:8px 4px; } .list td button { padding:0 10px; } .list td.num { white-space:normal; } }
+@container (max-width:300px) { .list td button { white-space:normal; padding:4px 6px; font-size:12px; } .list th button { white-space:normal; } }
+button.tile { display:block; text-align:left; border-radius:var(--ha-card-border-radius, 12px); min-height:0; } button.tile:hover { border-color:var(--primary-color); } .link { display:block; margin-top:4px; color:var(--primary-color); }
 .list tbody tr { cursor:pointer; } .list tbody tr:hover { background:color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
 .muted { color:var(--muted); } .note { margin:0; font-size:13px; color:var(--muted); }
 .drafts { display:grid; gap:4px; } .drafts > div { display:flex; align-items:center; gap:12px; } .drafts span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

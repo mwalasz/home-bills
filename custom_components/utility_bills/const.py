@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "utility_bills"
-VERSION: Final = "0.2.0"
+VERSION: Final = "0.3.0"
 
 CONF_ADMIN_ONLY: Final = "admin_only"
 CONF_AI_TASK_ENTITY: Final = "ai_task_entity"
@@ -18,6 +18,7 @@ KEEP_ORIGINAL: Final = "original"
 KEEP_REDACTED: Final = "redacted"
 KEEP_NOTHING: Final = "nothing"
 KEEP_FILE_CHOICES: Final = (KEEP_ORIGINAL, KEEP_REDACTED, KEEP_NOTHING)
+DEFAULT_KEEP_FILE: Final = KEEP_REDACTED
 
 # Order matters: the panel assigns chart colours by position.
 CATEGORIES: Final = (

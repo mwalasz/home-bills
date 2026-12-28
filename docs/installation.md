@@ -125,8 +125,8 @@ Then select **Configure** on the integration and check two choices:
 
 - **Only administrators can see bills** is on. Turn it off to share the page with everyone
   who has an account. The cost sensors are visible to everyone either way.
-- **What to keep of an uploaded file** is the original. You can preselect a copy with
-  personal details hidden, or no file.
+- **What to keep of an uploaded file** is a copy with personal details hidden. You can
+  preselect the original or no file instead.
 
 Leave the AI Task entity empty to keep reading bills on your own devices.
 
@@ -134,8 +134,8 @@ Leave the AI Task entity empty to keep reading bills on your own devices.
 
 1. Open **Bills** and select **Upload bills**. You can choose several PDF files or photos.
 2. Compare the fields with the bill, and correct what is wrong or missing.
-3. Under **File**, choose what to keep. If you hide details, check the black areas, and
-   cover barcodes and QR codes yourself.
+3. Check the black areas on the preview, which hide personal details, and cover barcodes and
+   QR codes yourself. Under **File** you can keep the original or no file instead.
 4. Select **Confirm and save**. Only now does the bill count in the statistics.
 
 Reading a photo takes a few seconds on a computer and can take longer on a phone. Keep the

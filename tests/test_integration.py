@@ -341,12 +341,15 @@ async def test_bills_of_the_first_version(entry, hass, hass_storage) -> None:
 
 async def test_options(entry, hass, hass_ws_client) -> None:
     """The choice made in the options reaches the page."""
+    socket = await hass_ws_client()
+    assert (await ws(socket, "subscribe"))["success"]
+    assert (await socket.receive_json())["event"]["keep_file"] == "redacted"
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     assert flow["type"] == "form"
-    options = {"admin_only": True, "keep_file": "redacted"}
+    options = {"admin_only": True, "keep_file": "nothing"}
     result = await hass.config_entries.options.async_configure(flow["flow_id"], options)
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     socket = await hass_ws_client()
     assert (await ws(socket, "subscribe"))["success"]
-    assert (await socket.receive_json())["event"]["keep_file"] == "redacted"
+    assert (await socket.receive_json())["event"]["keep_file"] == "nothing"

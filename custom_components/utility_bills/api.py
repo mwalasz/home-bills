@@ -21,6 +21,7 @@ from .const import (
     CONF_ADMIN_ONLY,
     CONF_KEEP_FILE,
     DEFAULT_ADMIN_ONLY,
+    DEFAULT_KEEP_FILE,
     DOMAIN,
     KEEP_FILE_CHOICES,
     KEEP_ORIGINAL,
@@ -209,7 +210,7 @@ def _snapshot(manager: BillManager) -> dict[str, Any]:
         "categories": CATEGORIES,
         "category_units": CATEGORY_UNITS,
         "currency": manager.hass.config.currency,
-        "keep_file": manager.entry.options.get(CONF_KEEP_FILE, KEEP_ORIGINAL),
+        "keep_file": manager.entry.options.get(CONF_KEEP_FILE, DEFAULT_KEEP_FILE),
     }
 
 
