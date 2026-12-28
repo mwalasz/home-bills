@@ -28,11 +28,11 @@ if ! grep -q '[^[:space:]]' "$work/notes.md"; then
 fi
 cat >> "$work/notes.md" << END
 
-**To install or update,** download \`utility_bills-$version.zip\` below and follow the [installation guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$tag/docs/installation.md).
+**To install or update,** download \`home-bills-$version.zip\` below and follow the [installation guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$tag/docs/installation.md).
 END
 
-zip="$work/utility_bills-$version.zip"
+zip="$work/home-bills-$version.zip"
 git archive --format=zip --output="$zip" HEAD custom_components docs README.md CHANGELOG.md LICENSE
 
 gh release create "$tag" "$zip" \
-  --target "$GITHUB_SHA" --title "Utility Bills $version" --notes-file "$work/notes.md"
+  --target "$GITHUB_SHA" --title "Home Bills $version" --notes-file "$work/notes.md"

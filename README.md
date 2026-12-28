@@ -1,6 +1,6 @@
 <img src="custom_components/utility_bills/brand/icon.png" width="96" alt="">
 
-# Utility Bills for Home Assistant
+# Home Bills for Home Assistant
 
 Upload your household bills to Home Assistant, let it read them, and see what your home
 costs: electricity, gas, water, internet, heating, waste, rent, phone and anything else.
@@ -41,8 +41,8 @@ You need Home Assistant 2026.10 or newer and an administrator account.
 
 1. Go to **Settings > Marketplace**, select **Add from link**, and enter
    `https://github.com/mwalasz/home-bills`. This needs Home Assistant 2026.11 or newer.
-2. Install **Utility Bills**, and restart Home Assistant.
-3. Go to **Settings > Devices & services > Add integration**, and select **Utility Bills**.
+2. Install **Home Bills**, and restart Home Assistant.
+3. Go to **Settings > Devices & services > Add integration**, and select **Home Bills**.
 
 **Bills** then appears in the sidebar. The [installation guide](docs/installation.md) has
 every step, and covers installing by hand on Home Assistant OS and Docker, automatic updates,
@@ -97,7 +97,8 @@ see its usage and price per unit.
 
 The sensors of a category appear with its first confirmed bill. Cost and usage are also
 long-term statistics, such as `utility_bills:electricity_cost_pln` and
-`utility_bills:electricity_usage_kwh`, for the **Statistics graph** card.
+`utility_bills:electricity_usage_kwh`, for the **Statistics graph** card. The integration was first
+called Utility Bills, and keeps that name internally.
 
 This automation reminds you every morning from three days before a bill is due until it is
 marked as paid:
@@ -122,11 +123,11 @@ actions:
 ```
 
 If your Home Assistant is not in English, the entity names can differ. You find yours in
-**Settings > Devices & services > Utility Bills**.
+**Settings > Devices & services > Home Bills**.
 
 ## Settings
 
-Go to **Settings > Devices & services > Utility Bills**, and select the gear icon.
+Go to **Settings > Devices & services > Home Bills**, and select the gear icon.
 
 <img src="docs/images/options.png" width="700" alt="Settings of the integration">
 

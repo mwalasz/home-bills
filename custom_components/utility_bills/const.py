@@ -1,11 +1,11 @@
-"""Constants for the Utility Bills integration."""
+"""Constants for the Home Bills integration."""
 
 from __future__ import annotations
 
 from typing import Final
 
 DOMAIN: Final = "utility_bills"
-VERSION: Final = "0.3.0"
+VERSION: Final = "0.3.1"
 
 CONF_ADMIN_ONLY: Final = "admin_only"
 CONF_AI_TASK_ENTITY: Final = "ai_task_entity"

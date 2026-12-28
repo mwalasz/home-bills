@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+The integration is now called **Home Bills**. Your bills, settings and sensors stay as they are, because the internal name `utility_bills` does not change. It still appears in the folder name and in the names of the long-term statistics.
+
 ## 0.3.0
 
 The first release. It needs Home Assistant 2026.10 or newer.

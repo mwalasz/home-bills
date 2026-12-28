@@ -679,7 +679,7 @@ class UtilityBillsPanel extends HTMLElement {
       const pages = await recognise(this.staticUrl, images, (p) => say(t("reading", { name, percent: Math.round(p * 100) })));
       return await this.call("ocr", { bill_id: bill.id, pages });
     } catch (error) {
-      console.error("Utility Bills: OCR failed", error);
+      console.error("Home Bills: OCR failed", error);
       throw new Error(t("ocr_failed"));
     }
   }
