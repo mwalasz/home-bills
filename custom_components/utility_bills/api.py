@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from . import documents, stats
+from . import documents, similar, stats
 from .const import (
     CATEGORIES,
     CATEGORY_UNITS,
@@ -59,6 +59,7 @@ def async_register(hass: HomeAssistant) -> None:
     for command in (
         ws_subscribe,
         ws_save,
+        ws_find_similar,
         ws_paid,
         ws_delete,
         ws_ocr,
@@ -271,6 +272,27 @@ async def ws_save(
         msg.get("boxes"),
         msg.get("months"),
     )
+
+
+@_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/find_similar",
+        vol.Optional("bill_id"): str,
+        vol.Required("fields"): {vol.Optional(key): FIELDS[key] for key in FIELDS},
+    }
+)
+async def ws_find_similar(
+    manager: BillManager,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> list[str]:
+    """Return the ids of saved bills that look like the one being entered."""
+    bill = {
+        "currency": manager.hass.config.currency,
+        **msg["fields"],
+        "id": msg.get("bill_id"),
+    }
+    return similar.find(bill, manager.bills.values())
 
 
 @_command(

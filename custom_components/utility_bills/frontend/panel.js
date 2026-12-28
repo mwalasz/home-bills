@@ -1,14 +1,23 @@
 import { esc, grouped, legend, lines, pie, ranked, stacked, table } from "./charts.js";
 import { translator } from "./i18n.js";
 import { recognise } from "./ocr.js";
+import { statusChip, statusLabel } from "./status.js";
 import styles from "./styles.js";
 
 const TEXT_FIELDS = ["provider", "invoice_number", "issue_date", "due_date", "period_start", "period_end", "note"];
+const COMPARED = ["category", "provider", "invoice_number", "issue_date", "due_date", "period_start", "period_end", "amount", "currency", "usage"];
 const CHECKED = ["category", "provider", "issue_date", "due_date", "period_start", "amount"];
 const RANGES = ["1", "3", "6", "12", "24", "year", "all"];
+const DAY = 864e5;
+const SOON_DAYS = 7;
 const ALL_BILLS = { range: "all", from: "", to: "", category: "", provider: "", status: "all", sort: "date", order: "desc" };
 const billDay = (b) => b.issue_date ?? b.period_end ?? b.due_date;
 const CHART_KEY = "home-bills-charts";
+const shiftMonth = (month, by) => {
+  const [y, m] = month.split("-").map(Number);
+  const index = y * 12 + m - 1 + by;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+};
 const sameNumber = (a, b) => Math.abs(a - b) < 0.0005;
 
 class UtilityBillsPanel extends HTMLElement {
@@ -98,8 +107,8 @@ class UtilityBillsPanel extends HTMLElement {
     return iso ? new Date(`${iso}T12:00`).toLocaleDateString(this._hass.language, { day: "numeric", month: "short", year: "numeric" }) : "–";
   }
 
-  month(month, long) {
-    return new Date(`${month}-15T12:00`).toLocaleDateString(this._hass.language, long ? { month: "long", year: "numeric" } : { month: "short", year: "2-digit" });
+  month(month, long, name = "long") {
+    return new Date(`${month}-15T12:00`).toLocaleDateString(this._hass.language, long ? { month: name, year: "numeric" } : { month: "short", year: "2-digit" });
   }
 
   today() {
@@ -152,7 +161,7 @@ class UtilityBillsPanel extends HTMLElement {
     if (!this.drafts.length) return "";
     const { t } = this;
     return `<section class="card"><h2>${t("to_check")} (${this.drafts.length})</h2><div class="drafts">${this.drafts
-      .map((b) => `<div><button data-edit="${b.id}">${t("check")}</button><span>${esc(b.file?.name)}</span>
+      .map((b) => `<div><button data-edit="${b.id}">${t("check")}</button>${this.chip(b)}<span>${esc(b.file?.name)}</span>
         <span class="muted push">${b.source ? esc([b.category && t(b.category), b.amount !== null && this.money(b.amount, b.currency)].filter(Boolean).join(", ")) : t("unread")}</span></div>`)
       .join("")}</div></section>`;
   }
@@ -176,8 +185,8 @@ class UtilityBillsPanel extends HTMLElement {
     this.shadowRoot.querySelector(`[data-chart="${key}"][data-view="${view}"]`)?.focus({ preventScroll: true });
   }
 
-  chartHead(title, key, other, choice = true) {
-    if (!choice) return `<h2>${esc(title)}</h2>`;
+  /** The key tells the charts apart, because each one has its own choice. */
+  chartHead(title, key, other) {
     const now = this.charts[key] === other ? other : "bars";
     return `<div class="head"><h2>${esc(title)}</h2><div class="switch" role="group" aria-label="${this.t("chart_type")}">${["bars", other]
       .map((view) => `<button data-chart="${key}" data-view="${view}" aria-pressed="${view === now}">${this.t(view)}</button>`).join("")}</div></div>`;
@@ -193,23 +202,66 @@ class UtilityBillsPanel extends HTMLElement {
     const last = present.at(-1) > now && first <= now ? now : present.at(-1);
     const list = [];
     if (!first) return { shown: [], before: [] };
-    const shift = (month, by) => {
-      const [y, m] = month.split("-").map(Number);
-      const index = y * 12 + m - 1 + by;
-      return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
-    };
     let start = first;
-    if (Number(this.range)) start = shift(last, 1 - Number(this.range));
+    let end = last;
+    if (Number(this.range)) start = shiftMonth(last, 1 - Number(this.range));
     if (this.range === "year") start = `${last.slice(0, 4)}-01`;
-    for (let m = start; m <= last; m = shift(m, 1)) list.push(m);
+    if (this.range === "month") {
+      // The bills of the chosen month may be gone by now.
+      if (!(this.chosenMonth >= first && this.chosenMonth <= last)) this.chosenMonth = last;
+      start = end = this.chosenMonth;
+    }
+    for (let m = start; m <= end; m = shiftMonth(m, 1)) list.push(m);
     const back = this.range === "year" ? -12 : -list.length;
-    const before = list.map((m) => shift(m, back));
-    return { shown: list, before: this.range !== "all" && before[0] >= first ? before : [], shift, last, first };
+    const before = list.map((m) => shiftMonth(m, back));
+    return { shown: list, before: this.range !== "all" && before[0] >= first ? before : [], last, first };
   }
 
   sum(rows, months, category, unit) {
     const wanted = new Set(months);
     return rows.reduce((a, r) => (wanted.has(r.month) && (!category || r.category === category) && r.unit === unit ? a + r.value : a), 0);
+  }
+
+  /** Which part of a bill belongs to a month, when it is spread over its days. */
+  partOf(b, month) {
+    const time = (iso) => Date.parse(`${iso}T00:00Z`);
+    const spread = b.period_start && b.period_end >= b.period_start;
+    const day = b.issue_date ?? b.due_date;
+    if (!spread) return day?.startsWith(month) ? 1 : 0;
+    const [start, end] = [time(b.period_start), time(b.period_end) + DAY];
+    const days = Math.min(end, time(`${shiftMonth(month, 1)}-01`)) - Math.max(start, time(`${month}-01`));
+    return Math.max(0, days) / (end - start);
+  }
+
+  /** One month: each category next to earlier months, and the bills behind it. */
+  monthCards(month, first, used, metered) {
+    const { t, data, category, currency } = this;
+    const title = this.month(month, true);
+    const months = [month, shiftMonth(month, -1), shiftMonth(month, -12)].filter((m, i) => !i || m >= first);
+    const cell = (c, m) => {
+      const usage = metered.filter((r) => r.c === c).map(({ unit }) => [this.sum(data.usage, [m], c, unit), unit]).filter(([v]) => v);
+      const cost = this.sum(data.cost, [m], c, currency);
+      return { any: Boolean(cost || usage.length), html: `${cost ? esc(this.money(cost)) : "–"}${usage.map(([v, unit]) => `<small class="tag">${esc(`${this.number(v, 1)} ${unit}`)}</small>`).join("")}` };
+    };
+    const rows = (category ? [category] : used).map((c) => ({ c, cells: months.map((m) => cell(c, m)) })).filter((r) => r.cells.some((x) => x.any));
+    const totals = rows.length > 1 ? `<tr><td>${t("total")}</td>${months.map((m) => `<td>${esc(this.money(this.sum(data.cost, [m], category, currency)))}</td>`).join("")}</tr>` : "";
+    const costs = `<section class="card costs"><h2>${esc(t("month_costs", { month: title }))}</h2><table><thead><tr><th>${t("category")}</th>${months.map((m) => `<th>${esc(this.month(m, true, "short"))}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(({ c, cells }) => `<tr><td><i style="background:var(--${c})"></i>${t(c)}</td>${cells.map((x) => `<td>${x.html}</td>`).join("")}</tr>`).join("")}${totals}</tbody></table></section>`;
+
+    const bills = this.confirmed
+      .map((b) => ({ b, part: this.partOf(b, month) }))
+      .filter(({ b, part }) => part && b.currency === currency && (!category || b.category === category))
+      .sort((x, y) => (y.b.amount ?? 0) * y.part - (x.b.amount ?? 0) * x.part);
+    const lines = bills.map(({ b, part }) => {
+      const dates = b.period_start ? `${this.day(b.period_start)} – ${this.day(b.period_end)}` : this.day(billDay(b));
+      const amount = b.amount === null ? "–" : this.money(b.amount * part, b.currency);
+      return `<tr data-edit="${b.id}" tabindex="0"><td><i style="background:var(--${b.category})"></i>${t(b.category)}<small class="tag">${esc(b.provider ?? "–")}</small><small class="tag c-small">${dates}</small><small class="c-small">${this.chip(b)}</small></td>
+        <td class="c-date">${dates}</td><td class="c-due">${this.chip(b)}</td><td class="num">${amount}${part < 1 && b.amount !== null ? `<small class="tag">${esc(t("part_of", { amount: this.money(b.amount, b.currency) }))}</small>` : ""}${this.countTag(b)}</td></tr>`;
+    }).join("");
+    const list = `<section class="card wide list"><h2>${esc(t("month_bills", { month: title }))}</h2>${bills.length
+      ? `<table><thead><tr><th>${t("category")}</th><th class="c-date">${t("period")}</th><th class="c-due">${t("status")}</th><th class="num">${t("amount")}</th></tr></thead><tbody>${lines}</tbody></table>`
+      : `<p class="note">${t("no_month_bills")}</p>`}</section>`;
+    return { costs, list };
   }
 
   overview() {
@@ -220,9 +272,8 @@ class UtilityBillsPanel extends HTMLElement {
     if (!used.length) return `<div class="row"><div class="row push">${this.uploadButtons()}</div></div><p class="card">${t("nothing_counts")}</p>`;
     if (this.category && !used.includes(this.category)) this.category = "";
     const { category, currency } = this;
-    const { shown, before, shift, last, first } = this.months();
-    // A single month makes no line.
-    const several = shown.length > 1;
+    const { shown, before, last, first } = this.months();
+    const single = shown.length === 1 && shown[0];
     const labels = shown.map((m) => this.month(m));
     const titles = shown.map((m) => this.month(m, true));
     const color = (c) => `var(--${c})`;
@@ -232,7 +283,8 @@ class UtilityBillsPanel extends HTMLElement {
     const compact = (v) => new Intl.NumberFormat(this._hass.language, { notation: Math.abs(v) >= 10000 ? "compact" : "standard", maximumFractionDigits: 2 }).format(v);
 
     const filters = `<div class="row">
-      <label>${t("range")}<select data-filter="range">${RANGES.map((r) => option(r, t(`range_${r}`), this.range)).join("")}</select></label>
+      <label>${t("range")}<select data-filter="range">${[...RANGES, "month"].map((r) => option(r, t(`range_${r}`), this.range)).join("")}</select></label>
+      ${this.range === "month" ? this.monthPicker(first, last, option) : ""}
       <label>${t("category")}<select data-filter="category">${option("", t("all_categories"), category)}${used.map((c) => option(c, t(c), category)).join("")}</select></label>
       ${currencies.length > 1 ? `<label>${t("currency")}<select data-filter="currency">${currencies.map((c) => option(c, c, currency)).join("")}</select></label>` : ""}
       <div class="row push">${this.uploadButtons()}</div></div>`;
@@ -241,14 +293,20 @@ class UtilityBillsPanel extends HTMLElement {
     const total = this.sum(data.cost, shown, category, currency);
     const previous = before.length ? this.sum(data.cost, before, category, currency) : 0;
     const active = shown.filter((m) => m >= first).length || 1;
-    const change = previous > 0 ? (total - previous) / previous : null;
-    const delta = change === null ? "" : `<small class="${change > 0.005 ? "up" : change < -0.005 ? "down" : "muted"}">${change > 0 ? "▲ +" : change < 0 ? "▼ " : ""}${this.number(change * 100, 1)}% ${t("versus")}</small>`;
+    const delta = (past, name) => {
+      if (!(past > 0)) return "";
+      const change = (total - past) / past;
+      return `<small class="${change > 0.005 ? "up" : change < -0.005 ? "down" : "muted"}">${change > 0 ? "▲ +" : change < 0 ? "▼ " : ""}${this.number(change * 100, 1)}% ${esc(name)}</small>`;
+    };
+    const deltas = single
+      ? [-1, -12].map((by) => shiftMonth(single, by)).filter((m) => m >= first).map((m) => delta(this.sum(data.cost, [m], category, currency), t("versus_month", { month: this.month(m, true) }))).join("")
+      : delta(previous, t("versus"));
     const tile = (label, value, extra = "") => `<div class="card tile"><span>${esc(label)}</span><strong>${esc(value)}</strong>${extra}</div>`;
     const unpaid = this.confirmed.filter((b) => !b.paid && !this.isUpcoming(b) && b.currency === currency && (!category || b.category === category));
     const overdue = unpaid.filter((b) => b.due_date && b.due_date < this.today()).length;
     const tiles = [
-      tile(t("total_cost"), this.money(total), delta),
-      tile(t("monthly_average"), this.money(total / active), `<small class="muted">${esc([...new Set([titles[0], titles.at(-1)])].join(" – "))}</small>`),
+      tile(t("total_cost"), this.money(total), deltas),
+      ...(single ? [] : [tile(t("monthly_average"), this.money(total / active), `<small class="muted">${esc([...new Set([titles[0], titles.at(-1)])].join(" – "))}</small>`)]),
     ];
     const metered = data.categories
       .filter((c) => !category || c === category)
@@ -273,8 +331,9 @@ class UtilityBillsPanel extends HTMLElement {
     const series = (category ? [category] : used)
       .map((c) => ({ id: c, name: t(c), color: color(c), values: shown.map((m) => this.sum(data.cost, [m], c, currency)) }))
       .filter((s) => s.values.some(Boolean));
-    const cards = [`<section class="card wide">${this.chartHead(t("cost_by_month"), "month", "lines", several)}${series.length > 1 ? legend(series) : ""}
-      ${(several && this.charts.month === "lines" ? lines : stacked)({ name: t("cost_by_month"), width: inner, labels, titles, series, format: (v) => this.money(v), axis: compact, total: t("total") })}
+    const detail = single && this.monthCards(single, first, used, metered);
+    const cards = [single ? detail.costs : `<section class="card wide">${this.chartHead(t("cost_by_month"), "month", "lines")}${series.length > 1 ? legend(series) : ""}
+      ${(this.charts.month === "lines" ? lines : stacked)({ name: t("cost_by_month"), width: inner, labels, titles, series, format: (v) => this.money(v), axis: compact, total: t("total") })}
       ${table(t("table"), [t("month"), ...series.map((s) => s.name), t("total")], shown.map((m, i) => [titles[i], ...series.map((s) => this.money(s.values[i])), this.money(series.reduce((a, s) => a + s.values[i], 0))]))}</section>`];
 
     if (!category && series.length > 1) {
@@ -283,8 +342,13 @@ class UtilityBillsPanel extends HTMLElement {
       cards.push(`<section class="card">${this.chartHead(t("cost_by_category"), "category", "pie")}${this.charts.category === "pie" ? pie({ name: t("cost_by_category"), rows: labelled }) : ranked(labelled)}</section>`);
     }
 
+    if (single) {
+      cards.push(detail.list);
+      return `${filters}<div class="tiles">${tiles.join("")}</div><div class="charts">${cards.join("")}</div><p class="note">${t("spread_note")}</p>`;
+    }
+
     // This year against the last one
-    if (last && first <= shift(`${last.slice(0, 4)}-01`, -1)) {
+    if (last && first <= shiftMonth(`${last.slice(0, 4)}-01`, -1)) {
       const year = last.slice(0, 4);
       const past = String(year - 1);
       const twelve = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
@@ -301,7 +365,8 @@ class UtilityBillsPanel extends HTMLElement {
       if (!values.some(Boolean)) continue;
       const format = (v) => `${this.number(v, 1)} ${unit}`;
       const name = `${t("usage_of", { category: t(c) })} (${unit})`;
-      cards.push(`<section class="card">${this.chartHead(name, "usage", "lines", several)}${(several && this.charts.usage === "lines" ? lines : stacked)({ name, width: half, height: 200, labels, titles, series: [{ name: t(c), color: color(c), values }], format, axis: compact })}
+      const key = `usage ${c} ${unit}`;
+      cards.push(`<section class="card">${this.chartHead(name, key, "lines")}${(this.charts[key] === "lines" ? lines : stacked)({ name, width: half, height: 200, labels, titles, series: [{ name: t(c), color: color(c), values }], format, axis: compact })}
         ${table(t("table"), [t("month"), unit], values.map((v, i) => [titles[i], format(v)]))}</section>`);
       if (category) {
         const prices = shown.map((m) => priced(c, unit, [m]));
@@ -315,6 +380,16 @@ class UtilityBillsPanel extends HTMLElement {
     return `${filters}<div class="tiles">${tiles.join("")}</div><div class="charts">${cards.join("")}</div><p class="note">${t("spread_note")}</p>`;
   }
 
+  monthPicker(first, last, option) {
+    const months = [];
+    for (let m = last; m >= first; m = shiftMonth(m, -1)) months.push(m);
+    const step = (by, sign, name) => {
+      const to = shiftMonth(this.chosenMonth, by);
+      return `<button data-month="${to}" data-step="${by}" aria-label="${this.t(name)}" title="${this.t(name)}" ${months.includes(to) ? "" : "disabled"}>${sign}</button>`;
+    };
+    return `<div class="stepper">${step(-1, "‹", "previous_month")}<label>${this.t("month")}<select data-filter="chosenMonth">${months.map((m) => option(m, this.month(m, true), this.chosenMonth)).join("")}</select></label>${step(1, "›", "next_month")}</div>`;
+  }
+
   // --- List -----------------------------------------------------------------
 
   isLate(b) {
@@ -324,6 +399,20 @@ class UtilityBillsPanel extends HTMLElement {
   isUpcoming(b) {
     const day = b.issue_date ?? b.period_start ?? b.due_date;
     return Boolean(day) && day.slice(0, 7) > this.today().slice(0, 7);
+  }
+
+  /** The one state shown for a bill. */
+  statusOf(b) {
+    if (b.status === "draft") return "draft";
+    if (b.paid) return "paid";
+    if (this.isLate(b)) return "overdue";
+    if (this.isUpcoming(b)) return "upcoming";
+    return b.due_date && Date.parse(b.due_date) - Date.parse(this.today()) <= SOON_DAYS * DAY ? "due_soon" : "to_pay";
+  }
+
+  chip(b) {
+    const status = this.statusOf(b);
+    return statusChip(status, this.t(status));
   }
 
   list() {
@@ -341,7 +430,7 @@ class UtilityBillsPanel extends HTMLElement {
         ${select("range", [...RANGES.filter((r) => r !== "year"), "custom"].map((r) => [r, t(`range_${r}`)]))}${dates}
         ${select("category", [["", t("all_categories")], ...categories.map((c) => [c, t(c)])])}
         ${select("provider", [["", t("all_providers")], ...providers.map((p) => [p, p])])}
-        ${select("status", ["all", "unpaid", "overdue", "upcoming", "paid"].map((v) => [v, t(`status_${v}`)]))}
+        ${select("status", ["all", "unpaid", "due_soon", "overdue", "upcoming", "paid"].map((v) => [v, t(`status_${v}`)]))}
         ${select("sort", ["date", "due_date", "category", "provider", "usage", "amount"].map((v) => [v, t(v)]))}
         ${select("order", ["desc", "asc"].map((v) => [v, t(`sort_${v}`)]))}
       </div></section>
@@ -380,7 +469,7 @@ class UtilityBillsPanel extends HTMLElement {
     }
     // "Last month" looks back, so it leaves out bills repeated for later months.
     const past = Number(filter.range) > 0;
-    const status = { all: () => true, paid: (b) => b.paid, unpaid: (b) => !b.paid && !this.isUpcoming(b), upcoming: (b) => !b.paid && this.isUpcoming(b), overdue: (b) => this.isLate(b) }[filter.status];
+    const status = { all: () => true, paid: (b) => b.paid, unpaid: (b) => !b.paid && !this.isUpcoming(b), upcoming: (b) => !b.paid && this.isUpcoming(b), overdue: (b) => this.isLate(b), due_soon: (b) => this.statusOf(b) === "due_soon" }[filter.status];
     const found = this.confirmed.filter((b) =>
       (!filter.category || b.category === filter.category) && (!filter.provider || b.provider === filter.provider) && status(b)
       && !(past && this.isUpcoming(b)) && (!from || billDay(b) >= from) && (!to || billDay(b) <= to));
@@ -414,6 +503,7 @@ class UtilityBillsPanel extends HTMLElement {
     };
     const body = bills.map((b) => {
       const late = this.isLate(b);
+      const status = this.statusOf(b);
       const provider = esc(b.provider ?? "–");
       const due = b.due_date ? `<span class="${late ? "up" : ""}">${this.day(b.due_date)}</span>` : "–";
       return `<tr data-edit="${b.id}" tabindex="0"><td class="c-date">${this.day(billDay(b))}</td>
@@ -423,7 +513,7 @@ class UtilityBillsPanel extends HTMLElement {
         <td class="c-due">${due}</td>
         <td class="num c-usage">${b.usage ? `${this.number(b.usage, 2)} ${b.unit}` : "–"}</td>
         <td class="num">${b.amount === null ? "–" : this.money(b.amount, b.currency)}${this.countTag(b)}${b.due_date && !b.paid ? `<small class="tag c-small ${late ? "up" : ""}">${t("due", { date: this.day(b.due_date) })}</small>` : ""}</td>
-        <td class="num"><button data-paid="${b.id}" aria-pressed="${b.paid}" class="${late ? "danger" : ""}">${b.paid ? `✓ ${t("paid")}` : late ? `⚠ ${t("overdue")}` : t(this.isUpcoming(b) ? "status_upcoming" : "to_pay")}</button></td></tr>`;
+        <td class="num"><button data-paid="${b.id}" class="chip s-${status}" title="${t(b.paid ? "mark_unpaid" : "mark_paid")}">${statusLabel(status, t(status))}</button></td></tr>`;
     }).join("");
     return `${summary}<table><thead><tr>${head("date", "c-date")}${head("category", "c-category")}${head("provider", "c-provider")}<th class="c-period">${t("period")}</th>
       ${head("due_date", "c-due")}${head("usage", "num c-usage")}${head("amount", "num")}<th></th></tr></thead><tbody>${body}</tbody></table>`;
@@ -449,9 +539,25 @@ class UtilityBillsPanel extends HTMLElement {
     this.editing = bill;
     this.marks = undefined;
     this.keepAnyway = false;
+    this.similarSeen = "";
     this.keep = bill.status === "draft" ? this.data.keep_file : "original";
     this.render();
     window.scrollTo(0, 0);
+    if (bill.status === "draft") this.warnSimilar("open", bill, Object.fromEntries(COMPARED.map((k) => [k, bill[k] ?? null])));
+  }
+
+  /** Show which saved bills look like this one, and return their ids. */
+  async warnSimilar(place, bill, fields) {
+    const ids = await this.call("find_similar", { ...(bill.id ? { bill_id: bill.id } : {}), fields }).catch(() => []);
+    const box = this.shadowRoot.querySelector(`[data-similar=${place}]`);
+    if (this.editing !== bill || !box) return "";
+    const bills = this.data.bills.filter((b) => ids.includes(b.id)).slice(0, 3).map((b) => [
+      b.provider ?? this.t(b.category), b.period_start ? `${this.day(b.period_start)} – ${this.day(b.period_end)}` : this.day(billDay(b)),
+      b.amount !== null && this.money(b.amount, b.currency), b.invoice_number,
+    ].filter(Boolean).join(", "));
+    box.hidden = !bills.length;
+    box.textContent = `⚠ ${this.t("similar", { bills: bills.join("; ") })} ${this.t("similar_ask")}`;
+    return ids.join();
   }
 
   close() {
@@ -490,7 +596,8 @@ class UtilityBillsPanel extends HTMLElement {
     const keeps = [["original", draft ? "keep_original" : "keep_as_is"], ["redacted", "keep_redacted"], ["nothing", "keep_nothing"]];
     const fileChoice = b.file ? `<label class="full">${t("keep_file")}<select name="keep_file">${keeps.map(([v, k]) => `<option value="${v}" ${v === this.keep ? "selected" : ""}>${t(k)}</option>`).join("")}</select></label>
       <p class="note full" data-keep-hint></p>` : b.id ? `<p class="note full">${t("no_file")}</p>` : "";
-    const form = `<form class="card" novalidate><h2 class="full">${t(!b.id ? "new_bill" : draft ? "check_bill" : "edit_bill")}</h2>
+    const form = `<form class="card" novalidate><h2 class="full">${t(!b.id ? "new_bill" : draft ? "check_bill" : "edit_bill")}${b.id && !draft ? ` ${this.chip(b)}` : ""}</h2>
+      <p class="full warn" role="status" data-similar="open" hidden></p>
       <div class="full status" role="status">${b.reading ? esc(b.reading) : ""}</div>
       ${missing.length ? `<p class="note full">${esc(t("missing", { fields: missing.map((k) => (k === "period_start" ? t("period") : t(k))).join(", ") }))}</p>` : ""}
       ${b.ai_error && draft ? `<p class="note full">${esc(t("ai_error", { error: b.ai_error }))}</p>` : ""}
@@ -510,6 +617,7 @@ class UtilityBillsPanel extends HTMLElement {
       <label class="check full"><input type="checkbox" name="estimated" ${b.estimated ? "checked" : ""}>${t("estimated")}</label>
       <label class="check full"><input type="checkbox" name="paid" ${b.paid ? "checked" : ""}>${t("paid")}</label>
       ${fileChoice}${b.file ? "" : this.repeatFields()}
+      <p class="full warn" role="alert" data-similar="save" hidden></p>
       <p class="full error" role="alert" hidden></p>
       <div class="row full"><button type="submit" class="primary">${t(draft ? "confirm_save" : "save")}</button><button type="button" data-close>${t(draft ? "back" : "cancel")}</button>
       ${b.id ? `<button type="button" class="danger push" data-delete>${t("delete")}</button>` : ""}</div>
@@ -638,6 +746,17 @@ class UtilityBillsPanel extends HTMLElement {
     const { id } = bill;
     const button = form.querySelector("[type=submit]");
     button.disabled = true;
+    if (wasDraft || !id) {
+      const similar = await this.warnSimilar("save", bill, fields);
+      if (this.editing !== bill) return;
+      if (similar && similar !== this.similarSeen) {
+        this.similarSeen = similar;
+        button.textContent = this.t("save_anyway");
+        button.disabled = false;
+        form.querySelector("[data-similar=save]").scrollIntoView({ block: "center" });
+        return;
+      }
+    }
     let keep = this.keep;
     if (this.editing.file && keep === "redacted") {
       // Saving before the areas are found would hide nothing.
@@ -812,6 +931,10 @@ class UtilityBillsPanel extends HTMLElement {
       this.filter.order = sort === dataset.sort ? (order === "asc" ? "desc" : "asc") : first;
       this.refreshRows();
       this.shadowRoot.querySelector(`[data-sort="${dataset.sort}"]`)?.focus();
+    } else if (dataset.month) {
+      this.chosenMonth = dataset.month;
+      this.render();
+      this.shadowRoot.querySelector(`[data-step="${dataset.step}"]`)?.focus();
     } else if (dataset.chart) this.chooseChart(dataset.chart, dataset.view);
     else if (dataset.mark) {
       this.marks[target.parentNode.dataset.boxes].splice(Number(dataset.mark), 1);

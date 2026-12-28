@@ -22,8 +22,12 @@ Bills are read on your own devices, and no cloud service is needed.
   the stored copy by default.
 - **Shows cost and usage.** As bars, lines or a pie: by month and category, this year against
   the last, and the price per kWh or m³. A bill for two months is spread evenly over the days it covers.
-- **Keeps track of payments.** See what is unpaid, when it is due and what is overdue.
+- **Shows any single month.** Each category next to the month before and the same month a year
+  earlier, with the bills behind the numbers.
+- **Keeps track of payments.** Every bill has a status with its own color and icon, so what is
+  due soon or overdue stands out.
 - **Finds any bill.** Sort the list, and filter it by date, category, provider and payment.
+- **Warns about doubles.** You are told when a new bill looks like one you already have.
 - **Repeats fixed bills.** Enter a rent or subscription once, and copy it to other months.
 - **Lets you choose what counts.** Pick the amounts and usage values to include. A bill can
   count in cost, usage, both or neither.
@@ -75,6 +79,10 @@ Later months are listed as **Upcoming**, and count once they begin.
   it. They are see-through here so that you can check them, and solid in the saved copy.
 - Select **Confirm and save**. Until then, the bill is a draft and counts nowhere.
 
+If the bill looks like one you already have, you see a warning with that bill, and can still
+save it. That is the case when the category and provider match, and either the invoice number
+or both the amount and the period are the same. Bills entered by hand are checked too.
+
 The category, the provider name and your choice of what counts are remembered for the next
 bill from the same seller, which is recognized by its tax number (NIP).
 
@@ -83,8 +91,17 @@ bill from the same seller, which is recognized by its tax number (NIP).
 ![List of bills with filters, sorting and due dates](docs/images/bills.png)
 
 The **Bills** tab lists everything. Select a column heading to sort by it, a row to open the
-bill, or **To pay** to mark a bill as paid. **Unpaid** on the overview opens only the bills to
+bill, or its status to mark it as paid or not paid. **Unpaid** on the overview opens only the bills to
 pay, with the earliest due date first.
+
+| Status | Meaning |
+| --- | --- |
+| **To pay** | Not paid, and due in more than a week or without a due date |
+| **Due soon** | Not paid, and due within a week |
+| **Overdue** | Not paid, and the due date has passed |
+| **Upcoming** | For a month that has not begun |
+| **Paid** | You marked it as paid |
+| **To check** | Read from a file, and waiting for you to confirm it |
 
 ### 4. Follow cost and usage
 
@@ -93,8 +110,15 @@ pay, with the earliest due date first.
 ![Cost by month as lines and cost by category as a pie](docs/images/charts.png)
 
 On the overview, choose a period from the last month to all bills. Switch the charts between
-bars and lines, or to a pie for the categories. Your browser remembers the choice.
+bars and lines, or to a pie for the categories. Each chart has its own choice, and your
+browser remembers it.
 Choose a category to also see its usage and price per unit.
+
+![One month with each category next to earlier months](docs/images/month.png)
+
+To look at one month, set the period to **Choose a month** and pick it, or step through the
+months with the arrows. The bills of that month are listed below, and selecting one opens it.
+A bill that covers several months shows the part that belongs to this one.
 
 ## Sensors and automations
 
@@ -177,7 +201,7 @@ encryption for the backups. Removing the integration leaves them in place.
 
 - Fields are found on Polish and English bills. For other languages, type them in.
 - Reading was tested with made-up bills only, so a real layout can need corrections.
-- Repeated bills are not detected in advance: only bills you add are listed as due.
+- Regular bills are not predicted: only bills you add are listed as due.
 
 ## Development
 
