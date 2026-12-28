@@ -32,7 +32,7 @@ cat >> "$work/notes.md" << END
 END
 
 zip="$work/utility_bills-$version.zip"
-git archive --format=zip --output="$zip" HEAD custom_components docs README.md CHANGELOG.md
+git archive --format=zip --output="$zip" HEAD custom_components docs README.md CHANGELOG.md LICENSE
 
 gh release create "$tag" "$zip" \
   --target "$GITHUB_SHA" --title "Utility Bills $version" --notes-file "$work/notes.md"
