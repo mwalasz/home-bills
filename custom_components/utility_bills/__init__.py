@@ -6,13 +6,21 @@ from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
 from . import api
-from .const import CONF_ADMIN_ONLY, DEFAULT_ADMIN_ONLY, DOMAIN, VERSION
+from .const import (
+    CONF_ADMIN_ONLY,
+    DEFAULT_ADMIN_ONLY,
+    DOMAIN,
+    SIGNAL_UPDATED,
+    VERSION,
+)
 from .manager import BillManager, BillsConfigEntry
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -49,6 +57,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: BillsConfigEntry) -> boo
     entry.async_on_unload(lambda: frontend.async_remove_panel(hass, PANEL_PATH))
     entry.async_on_unload(entry.add_update_listener(_async_options_changed))
 
+    @callback
+    def _refresh_open_pages() -> None:
+        # They stay open during a reload, and need the bills and options of now.
+        if entry.state is ConfigEntryState.LOADED:
+            async_dispatcher_send(hass, SIGNAL_UPDATED)
+
+    entry.async_on_unload(entry.async_on_state_change(_refresh_open_pages))
+
+    await manager.async_restore_statistics()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

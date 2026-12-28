@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,6 +11,7 @@ import pytest
 from aiohttp import FormData
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from PIL import Image
 from pytest_homeassistant_custom_component.components.recorder.common import (
@@ -353,3 +355,230 @@ async def test_options(entry, hass, hass_ws_client) -> None:
     socket = await hass_ws_client()
     assert (await ws(socket, "subscribe"))["success"]
     assert (await socket.receive_json())["event"]["keep_file"] == "nothing"
+
+
+async def test_repeat(entry, hass, hass_ws_client, freezer) -> None:
+    """A bill is copied to other months, and later months do not count yet."""
+    socket = await hass_ws_client()
+    freezer.move_to("2026-03-10T12:00:00+00:00")
+    fields = {
+        "category": "rent",
+        "provider": "Spółdzielnia",
+        "amount": 1000.0,
+        "period_start": "2026-01-01",
+        "period_end": "2026-01-31",
+        "due_date": "2026-01-10",
+        "invoice_number": "1/2026",
+        "paid": False,
+    }
+    answer = await ws(socket, "save", fields=fields, months=["2026-01", "2026-06"])
+    assert answer["success"], answer
+    assert answer["result"]["copies"] == 5
+    bills = sorted(entry.runtime_data.bills.values(), key=lambda b: b["due_date"])
+    assert [b["due_date"][:7] for b in bills] == [f"2026-0{i}" for i in range(1, 7)]
+    assert [b["invoice_number"] for b in bills] == ["1/2026"] + [None] * 5
+    assert len({b["id"] for b in bills}) == 6
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.bills_unpaid_bills").state) == 3000
+    latest = hass.states.get("sensor.rent_latest_bill")
+    assert latest.attributes["period_start"] == "2026-03-01"
+
+    # Once more adds only what is missing, and a wrong range adds nothing.
+    again = {"bill_id": answer["result"]["id"], "fields": {}}
+    answer = await ws(socket, "save", **again, months=["2026-05", "2026-07"])
+    assert answer["result"]["copies"] == 1
+    assert not (await ws(socket, "save", **again, months=["2026-05", "2026-04"]))[
+        "success"
+    ]
+    assert not (await ws(socket, "save", **again, months=["2026-13", "2026-14"]))[
+        "success"
+    ]
+    assert len(entry.runtime_data.bills) == 7
+
+
+GAS_BILL = {
+    "category": "gas",
+    "provider": "P",
+    "amount": 100.0,
+    "currency": "PLN",
+    "issue_date": "2026-05-01",
+}
+
+
+async def daily_statistics(hass) -> dict:
+    """Return what the recorder holds."""
+    await async_wait_recording_done(hass)
+    return await get_instance(hass).async_add_executor_job(
+        statistics_during_period,
+        hass,
+        dt_util.utc_from_timestamp(0),
+        None,
+        None,
+        "day",
+        None,
+        {"change"},
+    )
+
+
+@pytest.mark.parametrize("key", ["issue_date", "due_date"])
+@pytest.mark.parametrize("day", ["0026-05-01", "1026-05-01", "9999-05-01"])
+async def test_mistyped_year(entry, hass, hass_ws_client, day, key) -> None:
+    """A wrong year is refused, and does not get in the way of the next bill."""
+    socket = await hass_ws_client()
+    answer = await ws(socket, "save", fields={**GAS_BILL, key: day})
+    assert answer["error"]["message"] == "Check the year in the dates"
+    assert not entry.runtime_data.bills
+    assert (await ws(socket, "save", fields=GAS_BILL))["success"]
+
+
+async def test_statistics_never_block_a_bill(
+    entry, hass, hass_ws_client, hass_storage
+) -> None:
+    """A bill is saved when the recorder refuses it, and published later."""
+    socket = await hass_ws_client()
+    target = "custom_components.utility_bills.manager.async_add_external_statistics"
+    with patch(target, side_effect=HomeAssistantError("no")):
+        assert (await ws(socket, "save", fields=GAS_BILL))["success"]
+    assert len(hass_storage[DOMAIN]["data"]["bills"]) == 1
+    assert not await daily_statistics(hass)
+    water = {**GAS_BILL, "category": "water"}
+    assert (await ws(socket, "save", fields=water))["success"]
+    assert set(await daily_statistics(hass)) == {
+        f"{DOMAIN}:gas_cost_pln",
+        f"{DOMAIN}:water_cost_pln",
+    }
+
+
+@pytest.mark.parametrize("zone", ["Asia/Kolkata", "Asia/Kathmandu", "Europe/Warsaw"])
+async def test_time_zones(entry, hass, hass_ws_client, zone) -> None:
+    """The cost lands on the local day, also where midnight is no full UTC hour."""
+    await hass.config.async_set_time_zone(zone)
+    assert (await ws(await hass_ws_client(), "save", fields=GAS_BILL))["success"]
+    (row,) = (await daily_statistics(hass))[f"{DOMAIN}:gas_cost_pln"]
+    start = dt_util.as_local(dt_util.utc_from_timestamp(row["start"]))
+    assert f"{start:%Y-%m-%d}" == "2026-05-01"
+    assert row["change"] == 100
+
+
+async def test_lost_statistics_come_back(entry, hass, hass_ws_client) -> None:
+    """Statistics that are gone from the database are published at the next start."""
+    assert (await ws(await hass_ws_client(), "save", fields=GAS_BILL))["success"]
+    before = await daily_statistics(hass)
+    assert before
+    get_instance(hass).async_clear_statistics(list(before))
+    assert not await daily_statistics(hass)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert await daily_statistics(hass) == before
+
+    # Nothing is written when nothing is missing.
+    target = "custom_components.utility_bills.manager.async_add_external_statistics"
+    with patch(target) as publish:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+    publish.assert_not_called()
+
+
+async def test_open_page_follows_options(
+    entry, hass, hass_ws_client, hass_read_only_access_token
+) -> None:
+    """A page that stays open gets the new options, bills and access."""
+    page, other = await hass_ws_client(), await hass_ws_client()
+    hass.config_entries.async_update_entry(entry, options={"admin_only": False})
+    await hass.async_block_till_done()
+    member = await hass_ws_client(hass, hass_read_only_access_token)
+    for socket in (page, member):
+        assert (await ws(socket, "subscribe"))["success"]
+        assert not (await socket.receive_json())["event"]["bills"]
+
+    options = {"admin_only": True, "keep_file": "nothing"}
+    hass.config_entries.async_update_entry(entry, options=options)
+    await hass.async_block_till_done()
+    assert (await page.receive_json())["event"]["keep_file"] == "nothing"
+    assert (await ws(other, "save", fields=GAS_BILL))["success"]
+    assert len((await page.receive_json())["event"]["bills"]) == 1
+    # The member may not see bills any more, so nothing came before this answer.
+    assert (await ws(member, "subscribe"))["error"]["code"] == "unauthorized"
+
+
+async def test_other_currency(entry, hass, hass_ws_client, freezer) -> None:
+    """Sensors work when no bill is in the currency of Home Assistant."""
+    socket = await hass_ws_client()
+    freezer.move_to("2026-05-10T12:00:00+00:00")
+    hass.config.currency = "EUR"
+    fields = {**GAS_BILL, "due_date": "2026-05-20", "paid": False}
+    assert (await ws(socket, "save", fields=fields))["success"]
+    await hass.async_block_till_done()
+    for name in ("bills_cost_this_year", "bills_unpaid_bills", "gas_cost_this_year"):
+        state = hass.states.get(f"sensor.{name}")
+        assert float(state.state) == 100
+        assert state.attributes["unit_of_measurement"] == "PLN"
+
+    # Once a bill is in that currency, the sums are too, but every due date counts.
+    fields = {**GAS_BILL, "category": "water", "currency": "EUR", "amount": 7.0}
+    fields |= {"due_date": "2026-05-25", "paid": False}
+    assert (await ws(socket, "save", fields=fields))["success"]
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.bills_unpaid_bills")
+    assert float(state.state) == 7
+    assert state.attributes["unit_of_measurement"] == "EUR"
+    assert hass.states.get("sensor.bills_next_payment_due").state == "2026-05-20"
+
+
+async def test_unreadable_text_leaves_a_draft(entry, hass, hass_client) -> None:
+    """A bill that trips the parser can still be filled in by hand."""
+    client = await hass_client()
+    target = "custom_components.utility_bills.parser.parse_bill"
+    with patch(target, side_effect=ValueError("odd")):
+        response = await upload(client, make_pdf(GAS))
+    assert response.status == 200
+    bill = await response.json()
+    assert (bill["status"], bill["source"]) == ("draft", None)
+    assert entry.runtime_data.path(bill).exists()
+
+
+async def test_failed_write_leaves_nothing(entry, hass, hass_client) -> None:
+    """A full disk leaves no part of a file, and the upload can be repeated."""
+    client = await hass_client()
+    target = "custom_components.utility_bills.documents.inspect"
+    with patch(target, side_effect=OSError("disk full")):
+        assert (await upload(client, make_pdf(GAS))).status == 500
+    assert not list(entry.runtime_data.folder.iterdir())
+    assert (await upload(client, make_pdf(GAS))).status == 200
+
+
+async def test_deleted_while_saving(entry, hass, hass_client) -> None:
+    """Deleting wins over a copy that is still being made."""
+    manager = entry.runtime_data
+    bill = await (await upload(await hass_client(), make_pdf(PERSONAL))).json()
+    saving = hass.async_create_task(
+        manager.async_save(bill["id"], {}, "redacted", [[[0, 0, 1, 0.5]]])
+    )
+    await asyncio.sleep(0)
+    await manager.async_delete(bill["id"])
+    with pytest.raises(HomeAssistantError):
+        await saving
+    assert not manager.bills
+    assert not list(manager.folder.iterdir())
+
+
+async def test_ai_photo_gets_areas_to_hide(
+    entry, hass, hass_client, hass_ws_client
+) -> None:
+    """OCR after the AI finds personal details, and leaves the fields alone."""
+    client, socket = await hass_client(), await hass_ws_client()
+    object.__setattr__(entry, "options", {"ai_task_entity": "ai_task.test"})
+    buffer = io.BytesIO()
+    Image.new("RGB", (800, 1000), "white").save(buffer, "JPEG")
+    result = SimpleNamespace(data={"category": "gas", "amount": 12.5})
+    target = "homeassistant.components.ai_task.async_generate_data"
+    with patch(target, return_value=result):
+        bill = await (await upload(client, buffer.getvalue(), "photo.jpg")).json()
+    assert bill["source"] == "ai"
+    assert "personal" not in bill
+
+    word = ["jan@example.com", 0, 0, 150, 10, 0.1, 0.1, 0.4, 0.12]
+    answer = await ws(
+        socket, "ocr", bill_id=bill["id"], pages=[[word]], keep_fields=True
+    )
+    bill = answer["result"]
+    assert (bill["source"], bill["amount"]) == ("ai", 12.5)
+    assert len(bill["personal"][0]) == 1

@@ -98,21 +98,49 @@ export function grouped({ name, width, height = 240, labels, titles, series, for
   return svg(width, height, body + hits(f, height, labels, tips), name);
 }
 
-/** One line; null values leave a hole. */
-export function line({ name, width, height = 200, labels, titles, values, color, format, axis }) {
-  const f = frame(width, height, values.filter((v) => v !== null), labels, axis);
-  let path = "";
+/** Lines over time; null values leave a hole. */
+export function lines({ name, width, height = 240, labels, titles, series, format, axis, total }) {
+  const f = frame(width, height, series.flatMap((s) => s.values.filter((v) => v !== null)), labels, axis);
+  const x = (i) => f.x(i) + f.band / 2;
   let body = f.svg;
-  values.forEach((v, i) => {
-    if (v === null) return;
-    path += `${i && values[i - 1] !== null ? "L" : "M"}${f.x(i) + f.band / 2},${f.y(v)}`;
+  for (const { values, color } of series) {
+    const drawn = (i) => values[i] !== null && values[i] !== undefined;
+    let path = "";
+    let dots = "";
+    values.forEach((v, i) => {
+      if (!drawn(i)) return;
+      path += `${drawn(i - 1) ? "L" : "M"}${x(i)},${f.y(v)}`;
+      // Many months leave no room for dots, but a point on its own needs one.
+      if (f.band >= 16 || !(drawn(i - 1) || drawn(i + 1))) dots += `<circle class="dot" cx="${x(i)}" cy="${f.y(v)}" r="4" fill="${color}"/>`;
+    });
+    body += `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+  }
+  const tips = labels.map((_, i) => {
+    const rows = series.map((s) => ({ name: s.name, color: series.length > 1 ? s.color : "", value: s.values[i] === null ? "–" : format(s.values[i]) }));
+    if (total && rows.length > 1) rows.push({ name: total, value: format(series.reduce((a, s) => a + s.values[i], 0)) });
+    return tip(titles[i], rows);
   });
-  body += `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  values.forEach((v, i) => {
-    if (v !== null) body += `<circle class="dot" cx="${f.x(i) + f.band / 2}" cy="${f.y(v)}" r="4" fill="${color}"/>`;
-  });
-  const tips = values.map((v, i) => tip(titles[i], [{ name: "", value: v === null ? "–" : format(v) }]));
   return svg(width, height, body + hits(f, height, labels, tips), name);
+}
+
+/** A pie, with each value written next to it. rows: [{name, color, value, label}] */
+export function pie({ name, rows }) {
+  const size = 200;
+  const r = size / 2;
+  const parts = rows.filter((row) => row.value > 0);
+  const sum = parts.reduce((a, row) => a + row.value, 0);
+  const at = (share) => `${r + r * Math.sin(share * 2 * Math.PI)},${r - r * Math.cos(share * 2 * Math.PI)}`;
+  let from = 0;
+  const slices = parts.map((row) => {
+    const to = from + row.value / sum;
+    const shape = parts.length === 1
+      ? `<circle cx="${r}" cy="${r}" r="${r}"`
+      : `<path d="M${r},${r}L${at(from)}A${r},${r} 0 ${to - from > 0.5 ? 1 : 0} 1 ${at(to)}Z"`;
+    from = to;
+    return `${shape} class="slice" tabindex="0" role="img" aria-label="${esc(`${row.name} ${row.label}`)}" fill="${row.color}" data-tip="${esc(tip(row.name, [{ name: "", value: row.label }]))}"/>`;
+  });
+  const keys = rows.map((row) => `<span><i style="background:${row.color}"></i>${esc(row.name)}</span><em>${esc(row.label)}</em>`).join("");
+  return `<div class="pie">${svg(size, size, slices.join(""), name)}<div>${keys}</div></div>`;
 }
 
 /** Ranked horizontal bars in HTML, with the value at the tip. */

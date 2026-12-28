@@ -20,10 +20,11 @@ Bills are read on your own devices, and no cloud service is needed.
   and invoice number are filled in, and you check them before anything counts.
 - **Hides personal details.** Names, addresses, account and meter numbers are blacked out in
   the stored copy by default.
-- **Shows cost and usage.** By month and category, this year against the last, and the price
-  per kWh or m³. A bill for two months is spread evenly over the days it covers.
+- **Shows cost and usage.** As bars, lines or a pie: by month and category, this year against
+  the last, and the price per kWh or m³. A bill for two months is spread evenly over the days it covers.
 - **Keeps track of payments.** See what is unpaid, when it is due and what is overdue.
 - **Finds any bill.** Sort the list, and filter it by date, category, provider and payment.
+- **Repeats fixed bills.** Enter a rent or subscription once, and copy it to other months.
 - **Lets you choose what counts.** Pick the amounts and usage values to include. A bill can
   count in cost, usage, both or neither.
 - **Works with the rest of Home Assistant.** Sensors for dashboards and automations, and
@@ -56,6 +57,13 @@ Open **Bills** and select **Upload bills**. You can pick several files at once: 
 PNG or WebP, up to 25 MB each. Keep the page open while photos are being read. To enter a
 bill by hand, select **Add without a file**.
 
+<img src="docs/images/repeat.png" width="500" alt="Entering a bill by hand and repeating it for a range of months">
+
+A bill without a file can be repeated. Under **Repeat for other months**, choose the first
+and the last month, or only one of them for a single month. The dates move along, months that
+already have the bill are skipped, and a bill for two months goes into every other month.
+Later months are listed as **Upcoming**, and count once they begin.
+
 ### 2. Check it
 
 ![A bill next to the fields read from it, with personal details blacked out](docs/images/check.png)
@@ -82,8 +90,11 @@ pay, with the earliest due date first.
 
 ![Cost, usage and yearly comparison for electricity](docs/images/usage.png)
 
-On the overview, choose a period from the last month to all bills. Choose a category to also
-see its usage and price per unit.
+![Cost by month as lines and cost by category as a pie](docs/images/charts.png)
+
+On the overview, choose a period from the last month to all bills. Switch the charts between
+bars and lines, or to a pie for the categories. Your browser remembers the choice.
+Choose a category to also see its usage and price per unit.
 
 ## Sensors and automations
 
@@ -94,6 +105,10 @@ see its usage and price per unit.
 | Unpaid bills | ✓ | |
 | Next payment due | ✓ | |
 | Latest bill | | ✓ |
+
+Costs are added up in the currency of Home Assistant, or in the most common currency of your
+bills if none uses that one. Bills in a further currency are left out of the sums, but not of
+**Next payment due**.
 
 The sensors of a category appear with its first confirmed bill. Cost and usage are also
 long-term statistics, such as `utility_bills:electricity_cost_pln` and
@@ -167,7 +182,8 @@ encryption for the backups. Removing the integration leaves them in place.
 ## Development
 
 ```bash
-pip install pytest-homeassistant-custom-component pypdfium2 reportlab
+pip install -r tests/requirements.txt
+ruff check . && ruff format --check .
 pytest
 ```
 

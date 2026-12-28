@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, time, timedelta
+import logging
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +17,10 @@ from homeassistant.components.recorder.models import (
     StatisticMeanType,
     StatisticMetaData,
 )
-from homeassistant.components.recorder.statistics import async_add_external_statistics
+from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
+    get_last_statistics,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfEnergy, UnitOfVolume
 from homeassistant.core import HomeAssistant, callback
@@ -26,7 +32,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 from homeassistant.util.ulid import ulid_now
 
-from . import documents, parser, privacy, stats
+from . import documents, parser, privacy, repeat, stats
 from .ai import async_read_with_ai
 from .const import (
     CATEGORIES,
@@ -45,6 +51,12 @@ from .const import (
     UNITS,
 )
 from .layout import Word, words_to_text
+
+_LOGGER = logging.getLogger(__name__)
+
+# A year outside of this is a typing mistake, such as 0026 for 2026.
+_FIRST_YEAR = 2000
+_YEARS_AHEAD = 10
 
 type BillsConfigEntry = ConfigEntry[BillManager]
 
@@ -90,8 +102,74 @@ FIELDS: dict[str, Any] = {
 DRAFT_ONLY = ("candidates", "personal", "ai_error")
 
 
+def _check_years(days: Iterable[str | None]) -> None:
+    last = dt_util.now().year + _YEARS_AHEAD
+    if any(day and not _FIRST_YEAR <= int(day[:4]) <= last for day in days):
+        raise HomeAssistantError("Check the year in the dates")
+
+
 def _to_text(pages: list[list[Word]]) -> str:
     return "\n\n".join(words_to_text(words) for words in pages)
+
+
+@dataclass(slots=True)
+class _Series:
+    """One long-term statistic."""
+
+    category: str
+    kind: str
+    unit: str
+    unit_class: str | None
+    days: stats.Daily
+
+    @property
+    def statistic_id(self) -> str:
+        return f"{DOMAIN}:{self.category}_{self.kind}_{slugify(self.unit)}"
+
+    def fingerprint(self) -> str:
+        """Return a value that changes when the days or their values do."""
+        return hashlib.sha256(repr(sorted(self.days.items())).encode()).hexdigest()
+
+    def metadata(self) -> StatisticMetaData:
+        """Describe the statistic to the recorder."""
+        return StatisticMetaData(
+            mean_type=StatisticMeanType.NONE,
+            has_sum=True,
+            name=f"Bills: {self.category} {self.kind}",
+            source=DOMAIN,
+            statistic_id=self.statistic_id,
+            unit_class=self.unit_class,
+            unit_of_measurement=self.unit,
+        )
+
+    def points(self) -> list[StatisticData]:
+        """Return one point a day, without gaps."""
+        points: list[StatisticData] = []
+        total = 0.0
+        day, last = min(self.days), max(self.days)
+        while day <= last:
+            value = self.days.get(day, 0.0)
+            total += value
+            points.append(
+                StatisticData(
+                    start=_day_start(day), state=round(value, 4), sum=round(total, 4)
+                )
+            )
+            day += timedelta(days=1)
+        return points
+
+
+def _day_start(day: date) -> datetime:
+    """Return the first full UTC hour of a local day.
+
+    The recorder takes full hours only, but midnight is not one everywhere, for
+    example in India.
+    """
+    start = dt_util.as_utc(
+        datetime.combine(day, time.min, dt_util.get_default_time_zone())
+    )
+    full = start.replace(minute=0, second=0, microsecond=0)
+    return full if full == start else full + timedelta(hours=1)
 
 
 class DuplicateBillError(HomeAssistantError):
@@ -163,8 +241,8 @@ class BillManager:
 
         def _write_and_inspect() -> tuple[int, list[list[Word]]]:
             self.folder.mkdir(mode=0o700, exist_ok=True)
-            path.write_bytes(data)
             try:
+                path.write_bytes(data)
                 return documents.inspect(path, mime)
             except BaseException:
                 path.unlink(missing_ok=True)
@@ -192,20 +270,28 @@ class BillManager:
             except HomeAssistantError as err:
                 bill["ai_error"] = str(err)
         if documents.has_usable_text(_to_text(words)):
-            await self._async_parse(bill, words, SOURCE_TEXT)
+            try:
+                await self._async_parse(bill, words, SOURCE_TEXT)
+            except Exception:  # an odd bill must not be lost, a person can fill it in
+                _LOGGER.exception("The text of a bill could not be read")
         await self._async_changed()
         return bill
 
     async def async_apply_ocr(
-        self, bill_id: str, pages: list[list[Word]]
+        self, bill_id: str, pages: list[list[Word]], keep_fields: bool = False
     ) -> dict[str, Any]:
-        """Read a draft again from the words OCR found on its pages."""
+        """Read a draft again from the words OCR found on its pages.
+
+        With keep_fields, the words only add the values to pick from and the
+        areas to hide.
+        """
         bill = self.get(bill_id)
         if bill["status"] != STATUS_DRAFT:
             raise HomeAssistantError(
                 "Only a bill that is not confirmed can be read again"
             )
-        bill["source"] = None
+        if not keep_fields:
+            bill["source"] = None
         await self._async_parse(bill, pages, SOURCE_OCR)
         await self._async_changed()
         return bill
@@ -283,11 +369,15 @@ class BillManager:
         changes: dict[str, Any],
         keep_file: str = KEEP_ORIGINAL,
         boxes: list[list[privacy.Box]] | None = None,
+        months: tuple[str, str] | None = None,
     ) -> dict[str, Any]:
         """Save what a person entered and confirm the bill.
 
         The file is kept, replaced by a copy with the boxes blacked out, or
         deleted. If that fails, the bill is not saved.
+
+        With months, the first and the last one as YYYY-MM, the bill is also
+        copied to each month in between that does not have it yet.
         """
         if bill_id is None:
             bill = self._new_bill()
@@ -300,6 +390,7 @@ class BillManager:
             raise HomeAssistantError("A bill needs a category and an amount")
         if bool(bill["period_start"]) != bool(bill["period_end"]):
             raise HomeAssistantError("Enter both the start and the end of the period")
+        _check_years([*(bill[key] for key in repeat.DATES), *(months or ())])
         if bill["period_start"]:
             days = stats.bill_days(bill | {"issue_date": None, "due_date": None})
             if days is None or days[1] > 800:
@@ -310,10 +401,21 @@ class BillManager:
             bill["usage"] = bill["unit"] = None
         elif not bill["unit"]:
             raise HomeAssistantError("Choose the unit of the usage")
+        try:
+            offsets = repeat.offsets(bill, *months) if months else []
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
 
         old_path = self.path(bill) if bill["file"] else None
         if bill["file"] and keep_file == KEEP_REDACTED:
             await self._async_redact(bill, boxes or [])
+            if bill["id"] not in self.bills:
+                # It was deleted while the copy was made.
+                paths = (old_path, self.path(bill))
+                await self.hass.async_add_executor_job(
+                    lambda: [path.unlink(missing_ok=True) for path in paths if path]
+                )
+                raise HomeAssistantError("This bill no longer exists")
         elif keep_file == KEEP_NOTHING:
             bill["file"] = None
 
@@ -321,12 +423,37 @@ class BillManager:
             bill.pop(key, None)
         bill["status"] = STATUS_CONFIRMED
         self.bills[bill["id"]] = bill
+        copies = self._copy(bill, offsets)
         await self._async_changed()
         if old_path and (not bill["file"] or self.path(bill) != old_path):
             await self.hass.async_add_executor_job(
                 lambda: old_path.unlink(missing_ok=True)
             )
-        return bill
+        return {**bill, "copies": copies}
+
+    def _copy(self, bill: dict[str, Any], offsets: list[int]) -> int:
+        """Add copies of a bill in other months, and return how many."""
+
+        def _key(item: dict[str, Any]) -> tuple[Any, ...]:
+            return tuple(item[key] for key in ("category", "provider", *repeat.DATES))
+
+        existing = {_key(item) for item in self.bills.values()}
+        today = dt_util.now().date().isoformat()
+        count = 0
+        for months in offsets:
+            copy = {
+                **bill,
+                **repeat.move(bill, months, today),
+                "id": ulid_now().lower(),
+                "created_at": dt_util.utcnow().isoformat(),
+                "source": SOURCE_MANUAL,
+                "file": None,
+                "file_hash": None,
+            }
+            if _key(copy) not in existing:
+                self.bills[copy["id"]] = copy
+                count += 1
+        return count
 
     async def _async_redact(
         self, bill: dict[str, Any], boxes: list[list[privacy.Box]]
@@ -399,6 +526,51 @@ class BillManager:
 
     # --- Long-term statistics -------------------------------------------------
 
+    def _series(self) -> dict[str, _Series]:
+        """Return what to publish, by statistic id."""
+        cost, usage = stats.daily_series(self.bills.values())
+        series = [
+            _Series(category, "cost", currency, None, days)
+            for (category, currency), days in cost.items()
+        ]
+        series.extend(
+            _Series(category, "usage", unit, _UNIT_CLASS[unit], days)
+            for (category, unit), days in usage.items()
+        )
+        return {item.statistic_id: item for item in series}
+
+    async def async_restore_statistics(self) -> None:
+        """Publish again what the recorder lost, such as with a new database."""
+        expected = {
+            statistic_id: item.points()[-1]
+            for statistic_id, item in self._series().items()
+            if statistic_id in self._published
+        }
+
+        def _find_lost() -> list[str]:
+            lost = []
+            for statistic_id, point in expected.items():
+                rows = get_last_statistics(
+                    self.hass, 1, statistic_id, False, {"sum"}
+                ).get(statistic_id)
+                if (
+                    not rows
+                    or rows[0]["start"] != point["start"].timestamp()
+                    or abs((rows[0].get("sum") or 0) - point["sum"]) > 0.001
+                ):
+                    lost.append(statistic_id)
+            return lost
+
+        try:
+            lost = await get_instance(self.hass).async_add_executor_job(_find_lost)
+        except Exception:  # bills work without the statistics
+            _LOGGER.exception("The statistics could not be checked")
+            return
+        if lost:
+            for statistic_id in lost:
+                self._published.pop(statistic_id, None)
+            self.publish_statistics()
+
     @callback
     def publish_statistics(self) -> None:
         """Rebuild the long-term statistics that changed, one point a day.
@@ -406,57 +578,25 @@ class BillManager:
         An edited bill can shorten a series, so old points are cleared first.
         The recorder runs these jobs in order.
         """
-        cost, usage = stats.daily_series(self.bills.values())
-        series: list[tuple[str, str, str, str | None, stats.Daily]] = []
-        for (category, currency), days in cost.items():
-            series.append((category, "cost", currency, None, days))
-        for (category, unit), days in usage.items():
-            series.append((category, "usage", unit, _UNIT_CLASS[unit], days))
-
-        published = {
-            f"{DOMAIN}:{category}_{kind}_{slugify(unit)}": hashlib.sha256(
-                repr(sorted(days.items())).encode()
-            ).hexdigest()
-            for category, kind, unit, _, days in series
-        }
+        series = self._series()
+        fingerprints = {key: item.fingerprint() for key, item in series.items()}
         stale = {
             statistic_id
             for statistic_id, fingerprint in self._published.items()
-            if published.get(statistic_id) != fingerprint
+            if fingerprints.get(statistic_id) != fingerprint
         }
         if stale:
             get_instance(self.hass).async_clear_statistics(sorted(stale))
-        previous, self._published = self._published, published
+        previous, self._published = self._published, {}
 
-        for category, kind, unit, unit_class, days in series:
-            statistic_id = f"{DOMAIN}:{category}_{kind}_{slugify(unit)}"
-            if previous.get(statistic_id) == published[statistic_id]:
-                continue
-            points: list[StatisticData] = []
-            total = 0.0
-            day, last = min(days), max(days)
-            while day <= last:
-                value = days.get(day, 0.0)
-                total += value
-                start = datetime.combine(day, time.min, dt_util.get_default_time_zone())
-                points.append(
-                    StatisticData(
-                        start=dt_util.as_utc(start),
-                        state=round(value, 4),
-                        sum=round(total, 4),
+        for statistic_id, item in series.items():
+            if previous.get(statistic_id) != fingerprints[statistic_id]:
+                try:
+                    async_add_external_statistics(
+                        self.hass, item.metadata(), item.points()
                     )
-                )
-                day += timedelta(days=1)
-            async_add_external_statistics(
-                self.hass,
-                StatisticMetaData(
-                    mean_type=StatisticMeanType.NONE,
-                    has_sum=True,
-                    name=f"Bills: {category} {kind}",
-                    source=DOMAIN,
-                    statistic_id=statistic_id,
-                    unit_class=unit_class,
-                    unit_of_measurement=unit,
-                ),
-                points,
-            )
+                except HomeAssistantError:
+                    # Tried again with the next change. Bills matter more.
+                    _LOGGER.exception("Could not publish %s", statistic_id)
+                    continue
+            self._published[statistic_id] = fingerprints[statistic_id]
