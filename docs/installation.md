@@ -80,13 +80,35 @@ You can stop the app when you are done.
 
 ### Home Assistant Container (Docker)
 
-The configuration folder is the one you mounted as `/config`. Copy the folder there,
-with your own path in place of `/path/to/config`:
+Run the commands on the machine that runs Docker. They use `homeassistant` as the name of
+the container; `docker ps` shows the name of yours.
+
+First check that `/config` is stored outside the container. Without that, your bills are
+lost when the container is recreated, for example during an update:
 
 ```bash
-mkdir -p /path/to/config/custom_components
-cp -r custom_components/utility_bills /path/to/config/custom_components/
+docker inspect -f '{{range .Mounts}}{{if eq .Destination "/config"}}{{.Source}}{{end}}{{end}}' homeassistant
 ```
+
+This prints a folder on your machine, or the path of a Docker volume. If it prints nothing,
+copy your current configuration out, and then add `/your/folder:/config` as a volume to
+your `docker run` command or Compose file and recreate the container:
+
+```bash
+mkdir -p /your/folder
+docker cp homeassistant:/config/. /your/folder
+```
+
+Then, in the unpacked folder from step 1, copy the integration into the container and
+restart it:
+
+```bash
+docker exec homeassistant mkdir -p /config/custom_components
+docker cp custom_components/utility_bills homeassistant:/config/custom_components/
+docker restart homeassistant
+```
+
+This includes the restart, so go on with [step 4](#4-add-the-integration).
 
 ## 3. Restart Home Assistant
 
@@ -126,6 +148,10 @@ page open until it is done.
    folder in its place. Do not touch the other `utility_bills` folder, which is directly in
    the configuration folder: it holds your bills.
 3. Restart Home Assistant.
+
+On Docker, delete the old folder with
+`docker exec homeassistant rm -r /config/custom_components/utility_bills`, and then use the
+same `docker cp` and `docker restart` commands as in step 2.
 
 ## Remove
 
