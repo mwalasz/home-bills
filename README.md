@@ -37,10 +37,12 @@ The page is in English and Polish, and follows your Home Assistant theme, dark m
 
 You need Home Assistant 2026.10 or newer and an administrator account.
 
-1. Copy `custom_components/utility_bills` into the `custom_components` folder next to your
+1. Download the zip file of the
+   [latest release](https://github.com/mwalasz/home-bills/releases/latest) and unpack it.
+2. Copy `custom_components/utility_bills` into the `custom_components` folder next to your
    `configuration.yaml`.
-2. Restart Home Assistant.
-3. Go to **Settings > Devices & services > Add integration**, and select **Utility Bills**.
+3. Restart Home Assistant.
+4. Go to **Settings > Devices & services > Add integration**, and select **Utility Bills**.
 
 **Bills** then appears in the sidebar. The [installation guide](docs/installation.md) has
 every step for Home Assistant OS and Docker, and covers updating, removing and common
@@ -167,6 +169,10 @@ encryption for the backups. Removing the integration leaves them in place.
 pip install pytest-homeassistant-custom-component pypdfium2 reportlab
 pytest
 ```
+
+To release a version, raise it in `manifest.json` and `const.py`, and describe it in
+[`CHANGELOG.md`](CHANGELOG.md). When that reaches `main`, the tag and the release are created
+automatically.
 
 The sample bills in the tests use the DejaVu fonts from `/usr/share/fonts/truetype/dejavu`.
 `frontend/ocr` contains [tesseract.js](https://github.com/naptha/tesseract.js) and its Polish

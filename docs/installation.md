@@ -32,8 +32,10 @@ copied by hand.
 
 ## 1. Download the integration
 
-1. Open the [repository](https://github.com/mwalasz/home-bills) while signed in to GitHub.
-2. Select **Code > Download ZIP**.
+1. Open the [latest release](https://github.com/mwalasz/home-bills/releases/latest) while
+   signed in to GitHub.
+2. Under **Assets**, download `utility_bills-` followed by the version and `.zip`. The
+   **Source code** files work too, but also contain the tests.
 3. Unpack the file on your computer.
 
 In the unpacked folder, find `custom_components/utility_bills`. This is the only folder
@@ -149,7 +151,8 @@ page open until it is done.
 
 ## Update
 
-1. Download the new version, as in step 1.
+1. Download the new version, as in step 1. The [changelog](../CHANGELOG.md) lists what is
+   new.
 2. Delete `custom_components/utility_bills` in the configuration folder, and copy the new
    folder in its place. Do not touch the other `utility_bills` folder, which is directly in
    the configuration folder: it holds your bills.
