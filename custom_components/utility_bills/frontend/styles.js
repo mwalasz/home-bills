@@ -41,6 +41,12 @@ svg { display:block; max-width:100%; } svg text { fill:var(--muted); font-size:1
 i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; flex:none; }
 .ranked { display:grid; grid-template-columns:max-content 1fr; gap:10px 12px; align-items:center; }
 .ranked div { display:flex; align-items:center; gap:8px; padding-right:150px; } .ranked b { height:16px; border-radius:0 4px 4px 0; min-width:2px; } .ranked em { font-style:normal; white-space:nowrap; margin-right:-150px; }
+.head { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-bottom:12px; } .head h2 { margin:0; }
+.switch { display:flex; margin-left:auto; border:1px solid var(--line); border-radius:18px; overflow:hidden; } .switch button { min-height:34px; padding:0 14px; border:0; border-radius:0; font-size:13px; color:var(--muted); }
+.switch button[aria-pressed=true] { background:color-mix(in srgb, var(--primary-color) 16%, transparent); color:var(--primary-text-color); font-weight:500; } .switch button:focus-visible { outline-offset:-3px; border-radius:18px; }
+.pie { display:flex; flex-wrap:wrap; gap:16px 32px; align-items:center; justify-content:center; } .pie > div { display:grid; grid-template-columns:max-content max-content; gap:8px 20px; } .pie em { font-style:normal; text-align:right; font-variant-numeric:tabular-nums; }
+.slice { stroke:var(--card); stroke-width:2; outline:none; } .slice:hover, .slice:focus { opacity:.8; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:8px; }
 details { margin-top:12px; } summary { cursor:pointer; color:var(--muted); font-size:13px; }
 .scroll { overflow-x:auto; } table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
 th { text-align:left; font-weight:500; color:var(--muted); font-size:12px; } th, td { padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }

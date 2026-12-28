@@ -353,3 +353,42 @@ async def test_options(entry, hass, hass_ws_client) -> None:
     socket = await hass_ws_client()
     assert (await ws(socket, "subscribe"))["success"]
     assert (await socket.receive_json())["event"]["keep_file"] == "nothing"
+
+
+async def test_repeat(entry, hass, hass_ws_client, freezer) -> None:
+    """A bill is copied to other months, and later months do not count yet."""
+    socket = await hass_ws_client()
+    freezer.move_to("2026-03-10T12:00:00+00:00")
+    fields = {
+        "category": "rent",
+        "provider": "Spółdzielnia",
+        "amount": 1000.0,
+        "period_start": "2026-01-01",
+        "period_end": "2026-01-31",
+        "due_date": "2026-01-10",
+        "invoice_number": "1/2026",
+        "paid": False,
+    }
+    answer = await ws(socket, "save", fields=fields, months=["2026-01", "2026-06"])
+    assert answer["success"], answer
+    assert answer["result"]["copies"] == 5
+    bills = sorted(entry.runtime_data.bills.values(), key=lambda b: b["due_date"])
+    assert [b["due_date"][:7] for b in bills] == [f"2026-0{i}" for i in range(1, 7)]
+    assert [b["invoice_number"] for b in bills] == ["1/2026"] + [None] * 5
+    assert len({b["id"] for b in bills}) == 6
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.bills_unpaid_bills").state) == 3000
+    latest = hass.states.get("sensor.rent_latest_bill")
+    assert latest.attributes["period_start"] == "2026-03-01"
+
+    # Once more adds only what is missing, and a wrong range adds nothing.
+    again = {"bill_id": answer["result"]["id"], "fields": {}}
+    answer = await ws(socket, "save", **again, months=["2026-05", "2026-07"])
+    assert answer["result"]["copies"] == 1
+    assert not (await ws(socket, "save", **again, months=["2026-05", "2026-04"]))[
+        "success"
+    ]
+    assert not (await ws(socket, "save", **again, months=["2026-13", "2026-14"]))[
+        "success"
+    ]
+    assert len(entry.runtime_data.bills) == 7

@@ -42,6 +42,12 @@ def confirmed(bills: Iterable[Bill]) -> list[Bill]:
     )
 
 
+def is_upcoming(bill: Bill, today: date) -> bool:
+    """Tell if a bill is for a month that has not begun."""
+    day = bill.get("issue_date") or bill.get("period_start") or bill.get("due_date")
+    return bool(day) and day[:7] > f"{today:%Y-%m}"
+
+
 def _has_usage(bill: Bill) -> bool:
     return bool(bill.get("usage")) and bill.get("count_usage", True)
 

@@ -26,7 +26,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 from homeassistant.util.ulid import ulid_now
 
-from . import documents, parser, privacy, stats
+from . import documents, parser, privacy, repeat, stats
 from .ai import async_read_with_ai
 from .const import (
     CATEGORIES,
@@ -283,11 +283,15 @@ class BillManager:
         changes: dict[str, Any],
         keep_file: str = KEEP_ORIGINAL,
         boxes: list[list[privacy.Box]] | None = None,
+        months: tuple[str, str] | None = None,
     ) -> dict[str, Any]:
         """Save what a person entered and confirm the bill.
 
         The file is kept, replaced by a copy with the boxes blacked out, or
         deleted. If that fails, the bill is not saved.
+
+        With months, the first and the last one as YYYY-MM, the bill is also
+        copied to each month in between that does not have it yet.
         """
         if bill_id is None:
             bill = self._new_bill()
@@ -310,6 +314,10 @@ class BillManager:
             bill["usage"] = bill["unit"] = None
         elif not bill["unit"]:
             raise HomeAssistantError("Choose the unit of the usage")
+        try:
+            offsets = repeat.offsets(bill, *months) if months else []
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
 
         old_path = self.path(bill) if bill["file"] else None
         if bill["file"] and keep_file == KEEP_REDACTED:
@@ -321,12 +329,37 @@ class BillManager:
             bill.pop(key, None)
         bill["status"] = STATUS_CONFIRMED
         self.bills[bill["id"]] = bill
+        copies = self._copy(bill, offsets)
         await self._async_changed()
         if old_path and (not bill["file"] or self.path(bill) != old_path):
             await self.hass.async_add_executor_job(
                 lambda: old_path.unlink(missing_ok=True)
             )
-        return bill
+        return {**bill, "copies": copies}
+
+    def _copy(self, bill: dict[str, Any], offsets: list[int]) -> int:
+        """Add copies of a bill in other months, and return how many."""
+
+        def _key(item: dict[str, Any]) -> tuple[Any, ...]:
+            return tuple(item[key] for key in ("category", "provider", *repeat.DATES))
+
+        existing = {_key(item) for item in self.bills.values()}
+        today = dt_util.now().date().isoformat()
+        count = 0
+        for months in offsets:
+            copy = {
+                **bill,
+                **repeat.move(bill, months, today),
+                "id": ulid_now().lower(),
+                "created_at": dt_util.utcnow().isoformat(),
+                "source": SOURCE_MANUAL,
+                "file": None,
+                "file_hash": None,
+            }
+            if _key(copy) not in existing:
+                self.bills[copy["id"]] = copy
+                count += 1
+        return count
 
     async def _async_redact(
         self, bill: dict[str, Any], boxes: list[list[privacy.Box]]

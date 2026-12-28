@@ -235,6 +235,7 @@ async def ws_subscribe(
     manager.hass.loop.call_soon(_send)
 
 
+_MONTH = vol.All(str, vol.Match(r"^20\d\d-(0[1-9]|1[0-2])$"))
 _FRACTION = vol.All(vol.Coerce(float), vol.Range(min=0, max=1))
 
 
@@ -249,6 +250,8 @@ _FRACTION = vol.All(vol.Coerce(float), vol.Range(min=0, max=1))
             [vol.All([vol.ExactSequence([_FRACTION] * 4)], vol.Length(max=500))],
             vol.Length(max=MAX_PAGES),
         ),
+        # Also add the bill for each month from the first to the last one.
+        vol.Optional("months"): vol.ExactSequence([_MONTH, _MONTH]),
     }
 )
 async def ws_save(
@@ -258,7 +261,11 @@ async def ws_save(
 ) -> dict[str, Any]:
     """Save and confirm a bill, or add one that has no file."""
     return await manager.async_save(
-        msg.get("bill_id"), msg["fields"], msg["keep_file"], msg.get("boxes")
+        msg.get("bill_id"),
+        msg["fields"],
+        msg["keep_file"],
+        msg.get("boxes"),
+        msg.get("months"),
     )
 
 

@@ -48,8 +48,12 @@ class _Data:
 
     @property
     def counted(self) -> list[dict[str, Any]]:
-        """Return the bills that count as cost."""
-        return [bill for bill in self.bills if bill["count_cost"]]
+        """Return the bills that count as cost, without those of later months."""
+        return [
+            bill
+            for bill in self.bills
+            if bill["count_cost"] and not stats.is_upcoming(bill, self.today)
+        ]
 
     @property
     def unpaid(self) -> list[dict[str, Any]]:
@@ -87,7 +91,14 @@ OVERALL: tuple[BillSensorDescription, ...] = (
     *COMMON,
     BillSensorDescription(
         key="unpaid",
-        value=lambda d: round(sum(bill["amount"] or 0 for bill in d.unpaid), 2),
+        value=lambda d: round(
+            sum(
+                bill["amount"] or 0
+                for bill in d.unpaid
+                if not stats.is_upcoming(bill, d.today)
+            ),
+            2,
+        ),
     ),
     BillSensorDescription(
         key="next_due",

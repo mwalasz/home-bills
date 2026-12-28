@@ -67,6 +67,17 @@ const EN = {
   show_unpaid: "Show bills to pay",
   nothing_marked: "Nothing on this file is marked to be hidden. Check every page and drag across personal details. If there are none, press again to keep the original.",
   keep_anyway: "Keep the original and save",
+  bars: "Bars",
+  lines: "Lines",
+  pie: "Pie",
+  chart_type: "Chart type",
+  status_upcoming: "Upcoming",
+  repeat: "Repeat for other months",
+  repeat_from: "From month",
+  repeat_to: "To month",
+  no_repeat: "Do not repeat",
+  repeat_hint: "Adds a copy for each month in this range that does not have the bill yet. Copies that are not due yet are unpaid, and later months count in the overview once they begin.",
+  repeated: "Copies added for other months: {count}",
 };
 const PL = {
   title: "Rachunki", overview: "Przegląd", bills: "Rachunki",
@@ -137,6 +148,17 @@ const PL = {
   show_unpaid: "Pokaż rachunki do zapłaty",
   nothing_marked: "Nic w tym pliku nie jest zaznaczone do zakrycia. Sprawdź każdą stronę i przeciągnij po danych osobowych. Jeśli ich nie ma, naciśnij ponownie, aby zachować oryginał.",
   keep_anyway: "Zachowaj oryginał i zapisz",
+  bars: "Słupki",
+  lines: "Linie",
+  pie: "Kołowy",
+  chart_type: "Rodzaj wykresu",
+  status_upcoming: "Nadchodzące",
+  repeat: "Powtórz w innych miesiącach",
+  repeat_from: "Od miesiąca",
+  repeat_to: "Do miesiąca",
+  no_repeat: "Nie powtarzaj",
+  repeat_hint: "Dodaje kopię w każdym miesiącu z tego zakresu, w którym nie ma jeszcze tego rachunku. Kopie przed terminem płatności są nieopłacone, a późniejsze miesiące liczą się w przeglądzie, gdy się zaczną.",
+  repeated: "Kopie dodane w innych miesiącach: {count}",
 };
 // Messages the server sends in English.
 const SERVER_PL = {
@@ -151,6 +173,8 @@ const SERVER_PL = {
   "The file is larger than 25 MB": "Plik jest większy niż 25 MB",
   "Mark at least one area to hide": "Zaznacz co najmniej jedno pole do zakrycia",
   "The copy could not be made, so the bill was not saved": "Nie udało się utworzyć kopii, więc rachunek nie został zapisany",
+  "The first month is after the last one": "Pierwszy miesiąc jest późniejszy niż ostatni",
+  "Choose at most 60 months": "Wybierz najwyżej 60 miesięcy",
   "This bill no longer exists": "Ten rachunek już nie istnieje",
 };
 
