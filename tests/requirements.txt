@@ -1,0 +1,15 @@
+# Home Assistant's own versions of everything that is not pinned here. Its version has to be the
+# one that pytest-homeassistant-custom-component is made for.
+-c https://raw.githubusercontent.com/home-assistant/core/2026.10.4/homeassistant/package_constraints.txt
+pytest-homeassistant-custom-component==0.13.375
+home-assistant-frontend
+pypdfium2==5.16.1
+reportlab
+ruff==0.17.8
+
+# Needed to import ai_task
+PyTurboJPEG
+gazetteer-matcher==1.1.0
+hassil
+home-assistant-intents
+mutagen

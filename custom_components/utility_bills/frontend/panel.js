@@ -378,10 +378,12 @@ class UtilityBillsPanel extends HTMLElement {
         from = new Date(Date.UTC(y, month, day)).toISOString().slice(0, 10);
       }
     }
+    // "Last month" looks back, so it leaves out bills repeated for later months.
+    const past = Number(filter.range) > 0;
     const status = { all: () => true, paid: (b) => b.paid, unpaid: (b) => !b.paid && !this.isUpcoming(b), upcoming: (b) => !b.paid && this.isUpcoming(b), overdue: (b) => this.isLate(b) }[filter.status];
     const found = this.confirmed.filter((b) =>
       (!filter.category || b.category === filter.category) && (!filter.provider || b.provider === filter.provider) && status(b)
-      && (!from || billDay(b) >= from) && (!to || billDay(b) <= to));
+      && !(past && this.isUpcoming(b)) && (!from || billDay(b) >= from) && (!to || billDay(b) <= to));
     const value = {
       date: billDay, due_date: (b) => b.due_date, category: (b) => this.t(b.category), provider: (b) => b.provider,
       usage: (b) => b.usage, amount: (b) => b.amount,
@@ -720,6 +722,8 @@ class UtilityBillsPanel extends HTMLElement {
       if (!response.ok) throw new Error(t.server(answer.message || `HTTP ${response.status}`));
       let bill = answer;
       if (!bill.source) bill = await this.read(bill, say);
+      // The AI fills in the fields, but only the words show what to hide.
+      else if (!bill.personal) bill = await this.read(bill, say, true).catch(() => bill);
       this.jobs = this.jobs.filter((j) => j !== job);
       if (open && !this.editing) this.edit(bill);
       else this.showJobs();
@@ -728,7 +732,7 @@ class UtilityBillsPanel extends HTMLElement {
     }
   }
 
-  async read(bill, say) {
+  async read(bill, say, keepFields = false) {
     const { t } = this;
     const { name } = bill.file;
     say(t("reading_start", { name }));
@@ -736,7 +740,7 @@ class UtilityBillsPanel extends HTMLElement {
       const images = [];
       for (let i = 0; i < bill.file.pages; i++) images.push(await this.fetchBlob(`${bill.id}/page/${i}`));
       const pages = await recognise(this.staticUrl, images, (p) => say(t("reading", { name, percent: Math.round(p * 100) })));
-      return await this.call("ocr", { bill_id: bill.id, pages });
+      return await this.call("ocr", { bill_id: bill.id, pages, keep_fields: keepFields });
     } catch (error) {
       console.error("Home Bills: OCR failed", error);
       throw new Error(t("ocr_failed"));

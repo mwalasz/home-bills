@@ -6,6 +6,16 @@
 - Repeat a bill without a file for one month or a range of months, such as a fixed rent. Months that already have the bill are skipped.
 - Bills for months that have not begun are shown as **Upcoming**. They do not count in the overview, the unpaid total or the latest bill until their month begins.
 
+Fixed problems that were already in 0.3.1:
+
+- A mistyped year, such as 0026, no longer stops every later bill from being saved until a restart. You are asked to check the year instead.
+- Bills can be saved in time zones that are not a whole number of hours from UTC, such as India.
+- The sensors use the currency of your bills if none of them is in the currency of Home Assistant. **Next payment due** looks at bills in every currency.
+- Open pages follow a change of the settings without being reloaded.
+- Long-term statistics come back after the Home Assistant database was reset.
+- A bill that cannot be read stays in the list for you to fill in, and a bill deleted while it is being saved stays deleted.
+- With an AI Task entity, photos and scans also get suggested areas to hide.
+
 ## 0.3.1
 
 The integration is now called **Home Bills**. Your bills, settings and sensors stay as they are, because the internal name `utility_bills` does not change. It still appears in the folder name and in the names of the long-term statistics.

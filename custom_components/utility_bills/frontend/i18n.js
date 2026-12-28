@@ -164,6 +164,7 @@ const PL = {
 const SERVER_PL = {
   "A bill needs a category and an amount": "Rachunek musi mieć kategorię i kwotę",
   "Enter both the start and the end of the period": "Podaj początek i koniec okresu",
+  "Check the year in the dates": "Sprawdź rok w datach",
   "The period is not valid": "Okres jest nieprawidłowy",
   "Enter a period or an issue date": "Podaj okres lub datę wystawienia",
   "Choose the unit of the usage": "Wybierz jednostkę zużycia",
@@ -175,6 +176,7 @@ const SERVER_PL = {
   "The copy could not be made, so the bill was not saved": "Nie udało się utworzyć kopii, więc rachunek nie został zapisany",
   "The first month is after the last one": "Pierwszy miesiąc jest późniejszy niż ostatni",
   "Choose at most 60 months": "Wybierz najwyżej 60 miesięcy",
+  "Only a bill that is not confirmed can be read again": "Ponownie odczytać można tylko niezatwierdzony rachunek",
   "This bill no longer exists": "Ten rachunek już nie istnieje",
 };
 

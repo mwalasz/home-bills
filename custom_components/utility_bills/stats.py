@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Any
@@ -40,6 +40,17 @@ def confirmed(bills: Iterable[Bill]) -> list[Bill]:
     return sorted(
         (bill for bill in bills if bill["status"] == STATUS_CONFIRMED), key=bill_date
     )
+
+
+def main_currency(bills: Iterable[Bill], preferred: str) -> str:
+    """Return the currency to add bills up in.
+
+    That is the preferred one, unless no bill uses it.
+    """
+    counts = Counter(bill["currency"] for bill in bills)
+    if not counts or preferred in counts:
+        return preferred
+    return max(sorted(counts), key=lambda currency: counts[currency])
 
 
 def is_upcoming(bill: Bill, today: date) -> bool:
