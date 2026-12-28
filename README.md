@@ -106,6 +106,10 @@ Choose a category to also see its usage and price per unit.
 | Next payment due | ✓ | |
 | Latest bill | | ✓ |
 
+Costs are added up in the currency of Home Assistant, or in the most common currency of your
+bills if none uses that one. Bills in a further currency are left out of the sums, but not of
+**Next payment due**.
+
 The sensors of a category appear with its first confirmed bill. Cost and usage are also
 long-term statistics, such as `utility_bills:electricity_cost_pln` and
 `utility_bills:electricity_usage_kwh`, for the **Statistics graph** card. The integration was first
@@ -178,7 +182,8 @@ encryption for the backups. Removing the integration leaves them in place.
 ## Development
 
 ```bash
-pip install pytest-homeassistant-custom-component pypdfium2 reportlab
+pip install -r tests/requirements.txt
+ruff check . && ruff format --check .
 pytest
 ```
 

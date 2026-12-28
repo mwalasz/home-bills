@@ -57,11 +57,8 @@ class _Data:
 
     @property
     def unpaid(self) -> list[dict[str, Any]]:
-        return [
-            bill
-            for bill in self.bills
-            if not bill["paid"] and bill["currency"] == self.currency
-        ]
+        """Return the bills to pay, in any currency."""
+        return [bill for bill in self.bills if not bill["paid"]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -95,7 +92,8 @@ OVERALL: tuple[BillSensorDescription, ...] = (
             sum(
                 bill["amount"] or 0
                 for bill in d.unpaid
-                if not stats.is_upcoming(bill, d.today)
+                if bill["currency"] == d.currency
+                and not stats.is_upcoming(bill, d.today)
             ),
             2,
         ),
@@ -168,7 +166,6 @@ class BillSensor(SensorEntity):
         )
         if description.money:
             self._attr_device_class = SensorDeviceClass.MONETARY
-            self._attr_native_unit_of_measurement = manager.hass.config.currency
             self._attr_suggested_display_precision = 2
         self._refresh()
 
@@ -190,16 +187,19 @@ class BillSensor(SensorEntity):
     @callback
     def _refresh(self) -> None:
         bills = stats.confirmed(self._manager.bills.values())
+        currency = stats.main_currency(bills, self._manager.hass.config.currency)
         if self._category:
             bills = [bill for bill in bills if bill["category"] == self._category]
         cost, _ = stats.daily_series(bills)
         data = _Data(
             bills=bills,
             cost=cost,
-            currency=self._manager.hass.config.currency,
+            currency=currency,
             today=dt_util.now().date(),
             category=self._category,
         )
+        if self.entity_description.money:
+            self._attr_native_unit_of_measurement = currency
         self._attr_native_value = self.entity_description.value(data)
         if self.entity_description.key == "latest_bill" and data.counted:
             latest = data.counted[-1]

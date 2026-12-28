@@ -221,18 +221,22 @@ async def ws_subscribe(
     msg: dict[str, Any],
 ) -> None:
     """Send everything now and after each change."""
+    hass = manager.hass
 
     @callback
     def _send() -> None:
-        connection.send_message(
-            websocket_api.event_message(msg["id"], _snapshot(manager))
-        )
+        # A reload, such as after a change of the options, makes a new manager.
+        current = _get_manager(hass)
+        if current and _may_use(current, connection.user):
+            connection.send_message(
+                websocket_api.event_message(msg["id"], _snapshot(current))
+            )
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(
-        manager.hass, SIGNAL_UPDATED, _send
+        hass, SIGNAL_UPDATED, _send
     )
     # The result must reach the page before the first event.
-    manager.hass.loop.call_soon(_send)
+    hass.loop.call_soon(_send)
 
 
 _MONTH = vol.All(str, vol.Match(r"^20\d\d-(0[1-9]|1[0-2])$"))
@@ -329,6 +333,8 @@ _COORDINATE = vol.All(vol.Coerce(float), vol.Range(min=-1e5, max=1e5))
             ],
             vol.Length(max=MAX_PAGES),
         ),
+        # Leave the fields as they are, and only find what to hide or pick.
+        vol.Optional("keep_fields", default=False): bool,
     }
 )
 async def ws_ocr(
@@ -341,4 +347,4 @@ async def ws_ocr(
         [Word(*word[:5], area=tuple(word[5:])) for word in page]
         for page in msg["pages"]
     ]
-    return await manager.async_apply_ocr(msg["bill_id"], pages)
+    return await manager.async_apply_ocr(msg["bill_id"], pages, msg["keep_fields"])
