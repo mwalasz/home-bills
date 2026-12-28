@@ -10,6 +10,7 @@ const CHECKED = ["category", "provider", "issue_date", "due_date", "period_start
 const RANGES = ["1", "3", "6", "12", "24", "year", "all"];
 const DAY = 864e5;
 const SOON_DAYS = 7;
+const MOST_URGENT = 5;
 const ALL_BILLS = { range: "all", from: "", to: "", category: "", provider: "", status: "all", sort: "date", order: "desc" };
 const billDay = (b) => b.issue_date ?? b.period_end ?? b.due_date;
 const CHART_KEY = "home-bills-charts";
@@ -143,7 +144,7 @@ class UtilityBillsPanel extends HTMLElement {
       return;
     }
     const content = this.confirmed.length
-      ? this.tab === "overview" ? this.overview() : this.list()
+      ? this.tab === "overview" ? this.urgent() + this.overview() : this.list()
       : `<section class="card empty"><h2>${t("empty_title")}</h2><p>${t("empty_text")}</p>${this.uploadButtons()}</section>`;
     body.innerHTML = `<main><div class="jobs" role="status"></div>${this.draftList()}${content}</main>`;
     this.showJobs();
@@ -325,7 +326,9 @@ class UtilityBillsPanel extends HTMLElement {
       }
     const owed = this.money(unpaid.reduce((a, b) => a + (b.amount ?? 0), 0));
     const unpaidTile = (extra) => (unpaid.length ? `<button class="card tile" data-unpaid><span>${esc(t("unpaid"))}</span><strong>${esc(owed)}</strong>${extra}<small class="link">${t("show_unpaid")} →</small></button>` : tile(t("unpaid"), owed, extra));
-    tiles.push(unpaidTile(`<small class="${overdue ? "up" : "muted"}">${overdue ? `⚠ ${t("overdue_count", { count: overdue })}` : t("unpaid_count", { count: unpaid.length })}</small>`));
+    const soon = unpaid.filter((b) => this.statusOf(b) === "due_soon").length;
+    const counts = [overdue && ["overdue", t("overdue_count", { count: overdue })], soon && ["due_soon", t("due_soon_count", { count: soon })]].filter(Boolean);
+    tiles.push(unpaidTile(counts.length ? counts.map(([status, text]) => statusChip(status, text)).join(" ") : `<small class="muted">${t("unpaid_count", { count: unpaid.length })}</small>`));
 
     // Cost by month
     const series = (category ? [category] : used)
@@ -378,6 +381,31 @@ class UtilityBillsPanel extends HTMLElement {
       }
     }
     return `${filters}<div class="tiles">${tiles.join("")}</div><div class="charts">${cards.join("")}</div><p class="note">${t("spread_note")}</p>`;
+  }
+
+  /** The bills to pay first, whatever period and category the page shows. */
+  urgent() {
+    const { t } = this;
+    const bills = this.confirmed
+      .filter((b) => ["overdue", "due_soon"].includes(this.statusOf(b)))
+      .sort((a, b) => a.due_date.localeCompare(b.due_date));
+    if (!bills.length) return "";
+    const away = new Intl.RelativeTimeFormat(this._hass.language, { numeric: "auto" });
+    const rows = bills.slice(0, MOST_URGENT).map((b) => {
+      const late = this.isLate(b);
+      const days = Math.round((Date.parse(b.due_date) - Date.parse(this.today())) / DAY);
+      return `<tr data-edit="${b.id}" tabindex="0"><td><i style="background:var(--${b.category})"></i>${t(b.category)}<small class="tag clamp">${esc(b.provider ?? "–")}</small></td>
+        <td class="c-due">${this.day(b.due_date)}<small class="tag ${late ? "up" : ""}">${esc(away.format(days, "day"))}</small></td>
+        <td class="num">${b.amount === null ? "–" : this.money(b.amount, b.currency)}<small class="tag c-small ${late ? "up" : ""}">${esc(away.format(days, "day"))}</small></td>
+        <td class="num">${this.paidButton(b)}</td></tr>`;
+    }).join("");
+    const more = bills.length > MOST_URGENT ? `<button class="link" data-unpaid="all">${t("more_unpaid")} →</button>` : "";
+    return `<section class="card list urgent ${this.isLate(bills[0]) ? "late" : ""}"><h2>${t("pay_now")}</h2><table><tbody>${rows}</tbody></table>${more}</section>`;
+  }
+
+  paidButton(b) {
+    const status = this.statusOf(b);
+    return `<button data-paid="${b.id}" class="chip s-${status}" title="${this.t(b.paid ? "mark_unpaid" : "mark_paid")}">${statusLabel(status, this.t(status))}</button>`;
   }
 
   monthPicker(first, last, option) {
@@ -503,7 +531,6 @@ class UtilityBillsPanel extends HTMLElement {
     };
     const body = bills.map((b) => {
       const late = this.isLate(b);
-      const status = this.statusOf(b);
       const provider = esc(b.provider ?? "–");
       const due = b.due_date ? `<span class="${late ? "up" : ""}">${this.day(b.due_date)}</span>` : "–";
       return `<tr data-edit="${b.id}" tabindex="0"><td class="c-date">${this.day(billDay(b))}</td>
@@ -513,14 +540,14 @@ class UtilityBillsPanel extends HTMLElement {
         <td class="c-due">${due}</td>
         <td class="num c-usage">${b.usage ? `${this.number(b.usage, 2)} ${b.unit}` : "–"}</td>
         <td class="num">${b.amount === null ? "–" : this.money(b.amount, b.currency)}${this.countTag(b)}${b.due_date && !b.paid ? `<small class="tag c-small ${late ? "up" : ""}">${t("due", { date: this.day(b.due_date) })}</small>` : ""}</td>
-        <td class="num"><button data-paid="${b.id}" class="chip s-${status}" title="${t(b.paid ? "mark_unpaid" : "mark_paid")}">${statusLabel(status, t(status))}</button></td></tr>`;
+        <td class="num">${this.paidButton(b)}</td></tr>`;
     }).join("");
     return `${summary}<table><thead><tr>${head("date", "c-date")}${head("category", "c-category")}${head("provider", "c-provider")}<th class="c-period">${t("period")}</th>
       ${head("due_date", "c-due")}${head("usage", "num c-usage")}${head("amount", "num")}<th></th></tr></thead><tbody>${body}</tbody></table>`;
   }
 
-  showUnpaid() {
-    this.filter = { ...ALL_BILLS, category: this.category, status: "unpaid", sort: "due_date", order: "asc" };
+  showUnpaid(category = this.category) {
+    this.filter = { ...ALL_BILLS, category, status: "unpaid", sort: "due_date", order: "asc" };
     this.tab = "bills";
     this.close();
     window.scrollTo(0, 0);
@@ -920,7 +947,7 @@ class UtilityBillsPanel extends HTMLElement {
     const target = event.target.closest("button, tr[data-edit]");
     if (!target) return;
     const { dataset } = target;
-    if ("unpaid" in dataset) this.showUnpaid();
+    if ("unpaid" in dataset) this.showUnpaid(dataset.unpaid ? "" : undefined);
     else if ("reset" in dataset) {
       this.filter = { ...ALL_BILLS, sort: this.filter.sort, order: this.filter.order };
       this.refreshRows();

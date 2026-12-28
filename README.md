@@ -25,7 +25,7 @@ Bills are read on your own devices, and no cloud service is needed.
 - **Shows any single month.** Each category next to the month before and the same month a year
   earlier, with the bills behind the numbers.
 - **Keeps track of payments.** Every bill has a status with its own color and icon, so what is
-  due soon or overdue stands out.
+  due soon or overdue stands out. Those bills are also at the top of the overview.
 - **Finds any bill.** Sort the list, and filter it by date, category, provider and payment.
 - **Warns about doubles.** You are told when a new bill looks like one you already have.
 - **Repeats fixed bills.** Enter a rent or subscription once, and copy it to other months.
@@ -93,6 +93,9 @@ bill from the same seller, which is recognized by its tax number (NIP).
 The **Bills** tab lists everything. Select a column heading to sort by it, a row to open the
 bill, or its status to mark it as paid or not paid. **Unpaid** on the overview opens only the bills to
 pay, with the earliest due date first.
+
+Bills that are due soon or overdue are also listed at the top of the overview, whatever period
+it shows. Select the status there to mark one as paid.
 
 | Status | Meaning |
 | --- | --- |
