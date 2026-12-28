@@ -1,0 +1,84 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Dodaje do paska bocznego stronę Rachunki, na której możesz przesyłać rachunki i sprawdzać koszty."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "admin_only": "Tylko administratorzy widzą rachunki",
+          "ai_task_entity": "Encja AI Task do odczytu rachunków",
+          "keep_file": "Co zachować z przesłanego pliku"
+        },
+        "data_description": {
+          "ai_task_entity": "Pozostaw puste, aby odczytywać rachunki na własnych urządzeniach. Po wybraniu encji każdy przesłany plik trafi do jej usługi AI w całości, zanim cokolwiek w nim zakryjesz.",
+          "keep_file": "Ten wybór jest ustawiony domyślnie przy sprawdzaniu rachunku. Możesz go zmienić dla każdego rachunku."
+        }
+      }
+    }
+  },
+  "device": {
+    "electricity": {
+      "name": "Prąd"
+    },
+    "gas": {
+      "name": "Gaz"
+    },
+    "water": {
+      "name": "Woda"
+    },
+    "internet": {
+      "name": "Internet i TV"
+    },
+    "heating": {
+      "name": "Ogrzewanie"
+    },
+    "waste": {
+      "name": "Odpady"
+    },
+    "rent": {
+      "name": "Czynsz"
+    },
+    "phone": {
+      "name": "Telefon"
+    },
+    "other": {
+      "name": "Inne rachunki"
+    },
+    "all": {
+      "name": "Rachunki"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "cost_this_year": {
+        "name": "Koszt w tym roku"
+      },
+      "cost_12_months": {
+        "name": "Koszt z ostatnich 12 miesięcy"
+      },
+      "unpaid": {
+        "name": "Nieopłacone rachunki"
+      },
+      "next_due": {
+        "name": "Najbliższy termin płatności"
+      },
+      "latest_bill": {
+        "name": "Ostatni rachunek"
+      }
+    }
+  },
+  "selector": {
+    "keep_file": {
+      "options": {
+        "original": "Oryginał",
+        "redacted": "Kopię z zakrytymi danymi osobowymi",
+        "nothing": "Bez pliku, tylko pola"
+      }
+    }
+  }
+}
