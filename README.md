@@ -21,13 +21,10 @@ The reader knows Polish and English bills. Other languages need the fields typed
 
 ## Install
 
-Needs Home Assistant 2026.10 or newer.
-
-1. Copy the folder `custom_components/utility_bills` into the `custom_components` folder
-   next to your `configuration.yaml`. Create `custom_components` if it is missing.
-2. Restart Home Assistant.
-3. Go to **Settings > Devices & services > Add integration** and pick **Utility Bills**.
-4. Open **Bills** in the sidebar.
+Follow the [installation guide](docs/installation.md). In short, for Home Assistant 2026.10
+or newer: copy `custom_components/utility_bills` into the `custom_components` folder next
+to your `configuration.yaml`, restart, and add **Utility Bills** in **Settings > Devices &
+services**. The guide also covers updating, removing and common problems.
 
 ## Options
 
