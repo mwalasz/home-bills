@@ -1,4 +1,4 @@
-"""Set up Utility Bills from the interface."""
+"""Set up Home Bills from the interface."""
 
 from __future__ import annotations
 

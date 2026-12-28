@@ -1,6 +1,6 @@
 {
   "domain": "utility_bills",
-  "name": "Utility Bills",
+  "name": "Home Bills",
   "after_dependencies": ["ai_task", "media_source"],
   "codeowners": ["@mwalasz"],
   "config_flow": true,
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/mwalasz/home-bills/issues",
   "requirements": ["pypdfium2==5.16.1"],
   "single_config_entry": true,
-  "version": "0.3.0"
+  "version": "0.3.1"
 }

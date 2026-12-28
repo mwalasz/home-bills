@@ -34,13 +34,12 @@ Make a backup first, in **Settings > System > Backups**.
 
 ## Install from the Marketplace
 
-The Marketplace is built into Home Assistant 2026.11 and newer, and replaces HACS. It can
-only read public repositories, so if you must sign in to see this page, install by hand.
+The Marketplace is built into Home Assistant 2026.11 and newer, and replaces HACS.
 
 1. Go to **Settings > Marketplace**. On your first visit, read the warning and accept it.
 2. Connect GitHub when asked. You need a free account, and approve the connection on GitHub.
 3. Select **Add from link**, and enter `https://github.com/mwalasz/home-bills`.
-4. Open **Utility Bills** and install it.
+4. Open **Home Bills** and install it.
 5. Restart Home Assistant, and go on with [step 4](#4-add-the-integration).
 
 If you copied the folder by hand before, follow the same steps. The Marketplace replaces the
@@ -51,14 +50,14 @@ repositories**, with the type **Integration**.
 
 ## 1. Download the integration
 
-1. Open the [latest release](https://github.com/mwalasz/home-bills/releases/latest) while
-   signed in to GitHub.
-2. Under **Assets**, download `utility_bills-` followed by the version and `.zip`. The
+1. Open the [latest release](https://github.com/mwalasz/home-bills/releases/latest).
+2. Under **Assets**, download `home-bills-` followed by the version and `.zip`. The
    **Source code** files work too, but also contain the tests.
 3. Unpack the file on your computer.
 
 In the unpacked folder, find `custom_components/utility_bills`. This is the only folder
-that Home Assistant needs.
+that Home Assistant needs. It is called `utility_bills` because that was the first name of the
+integration, and keeping it keeps the bills of everyone who updates.
 
 ## 2. Copy it to Home Assistant
 
@@ -139,7 +138,7 @@ Go to **Settings > System**, select the power icon in the top right corner, and 
 ## 4. Add the integration
 
 1. Go to **Settings > Devices & services > Add integration**.
-2. Search for **Utility Bills**, select it, and confirm.
+2. Search for **Home Bills**, select it, and confirm.
 3. **Bills** appears in the sidebar.
 
 Then open the integration, select the gear icon, and check two choices:
@@ -193,31 +192,33 @@ This works only for an installation from the Marketplace. Go to **Settings > Aut
 scenes**, create an automation, select **Edit in YAML** in its menu, and paste:
 
 ```yaml
-alias: Update Utility Bills at night
+alias: Update Home Bills at night
 triggers:
   - trigger: time
     at: "04:00:00"
 conditions:
   - condition: state
-    entity_id: update.utility_bills
+    entity_id: update.home_bills
     state: "on"
 actions:
   - action: update.install
     target:
-      entity_id: update.utility_bills
+      entity_id: update.home_bills
   - action: homeassistant.restart
 ```
 
 The new version works only after a restart, so this restarts Home Assistant on the nights
-when there is an update. Check the name of the update entity in **Settings > Devices &
-services > Entities**, because it can differ. New versions are then installed before you
-have read what changed.
+when there is an update. New versions are then installed before you have read what
+changed.
+
+Check the name of the update entity in **Settings > Devices & services > Entities**. If you
+installed before version 0.3.1, it is `update.utility_bills`.
 
 ## Remove
 
-1. Go to **Settings > Devices & services > Utility Bills**, open the three dots menu of the
+1. Go to **Settings > Devices & services > Home Bills**, open the three dots menu of the
    entry, and select **Delete**.
-2. Uninstall **Utility Bills** in the Marketplace, or delete `custom_components/utility_bills`
+2. Uninstall **Home Bills** in the Marketplace, or delete `custom_components/utility_bills`
    if you installed by hand. Then restart Home Assistant.
 
 Your bills stay. To delete them for good, also delete the `utility_bills` folder and the
@@ -225,7 +226,7 @@ file `.storage/utility_bills` in the configuration folder. Backups can still con
 
 ## If something does not work
 
-**Utility Bills is not in the list of integrations.** Check that `manifest.json` is exactly
+**Home Bills is not in the list of integrations.** Check that `manifest.json` is exactly
 at `custom_components/utility_bills/manifest.json`, without another folder in between, and
 that you restarted Home Assistant. Then reload the page in the browser with Ctrl+F5
 (Cmd+Shift+R on a Mac).

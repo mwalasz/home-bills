@@ -23,7 +23,7 @@ async def async_get_media_source(hass: HomeAssistant) -> BillMediaSource:
 class BillMediaSource(MediaSource):
     """Resolve a bill id to its file."""
 
-    name = "Utility Bills"
+    name = "Home Bills"
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize the source."""

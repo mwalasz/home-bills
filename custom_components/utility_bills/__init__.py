@@ -1,4 +1,4 @@
-"""Utility Bills: upload household bills, read them, and follow cost and usage."""
+"""Home Bills: upload household bills, read them, and follow cost and usage."""
 
 from __future__ import annotations
 
