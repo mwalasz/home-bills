@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Look at any single month: choose **Choose a month** as the period of the overview. It shows each category next to the month before and the same month a year earlier, and lists the bills of that month.
+- Get a warning when a new bill looks like one you already have, such as a PDF of a bill you typed in before. You can still save it.
+- Every bill status has its own color and icon: to pay, overdue, upcoming, paid, and to check. **Due soon** is new, for bills due within a week.
+- Bills that are due soon or overdue are listed at the top of the overview, where you can mark them as paid.
+- The usage charts no longer switch between bars and lines together. Each chart keeps its own choice. Usage charts start as bars after this update.
+
 ## 0.4.0
 
 - Choose between bars and lines for cost by month, the comparison with last year and usage, and between bars and a pie for cost by category. Your browser remembers the choice.

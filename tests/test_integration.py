@@ -582,3 +582,20 @@ async def test_ai_photo_gets_areas_to_hide(
     bill = answer["result"]
     assert (bill["source"], bill["amount"]) == ("ai", 12.5)
     assert len(bill["personal"][0]) == 1
+
+
+async def test_find_similar(entry, hass_client, hass_ws_client) -> None:
+    """A bill typed in by hand is noticed when its file is uploaded."""
+    client, socket = await hass_client(), await hass_ws_client()
+    draft = await (await upload(client, make_pdf(ELECTRICITY))).json()
+    keys = ("category", "provider", "amount", "currency", "issue_date", "due_date")
+    fields = {key: draft[key] for key in keys}
+    ask = {"bill_id": draft["id"], "fields": fields}
+    assert (await ws(socket, "find_similar", **ask))["result"] == []
+    assert (await ws(socket, "find_similar", fields={}))["result"] == []
+
+    typed = (await ws(socket, "save", fields=fields))["result"]
+    assert (await ws(socket, "find_similar", **ask))["result"] == [typed["id"]]
+    # It is only a warning, so the bill can still be saved.
+    answer = await ws(socket, "save", bill_id=draft["id"], fields=fields)
+    assert answer["success"], answer
