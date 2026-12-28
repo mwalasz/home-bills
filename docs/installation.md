@@ -121,7 +121,9 @@ Go to **Settings > System**, select the power icon in the top right corner, and 
 2. Search for **Utility Bills**, select it, and confirm.
 3. **Bills** appears in the sidebar.
 
-Then select **Configure** on the integration and check two choices:
+Then open the integration, select the gear icon, and check two choices:
+
+<img src="images/options.png" width="700" alt="Settings of the integration">
 
 - **Only administrators can see bills** is on. Turn it off to share the page with everyone
   who has an account. The cost sensors are visible to everyone either way.
@@ -137,6 +139,10 @@ Leave the AI Task entity empty to keep reading bills on your own devices.
 3. Check the black areas on the preview, which hide personal details, and cover barcodes and
    QR codes yourself. Under **File** you can keep the original or no file instead.
 4. Select **Confirm and save**. Only now does the bill count in the statistics.
+
+![A bill next to the fields read from it, with personal details blacked out](images/check.png)
+
+<sub>The bill in this picture is made up.</sub>
 
 Reading a photo takes a few seconds on a computer and can take longer on a phone. Keep the
 page open until it is done.

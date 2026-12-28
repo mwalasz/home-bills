@@ -1,68 +1,173 @@
 # Utility Bills for Home Assistant
 
-Adds a **Bills** page to the Home Assistant sidebar. Upload household bills (PDF or
-photo), check what was read from them, and follow cost and usage over time.
+Upload your household bills to Home Assistant, let it read them, and see what your home
+costs: electricity, gas, water, internet, heating, waste, rent, phone and anything else.
+Bills are read on your own devices, and no cloud service is needed.
 
-- **Reading.** PDFs that contain text are read by Home Assistant. Photos and scans go
-  through OCR (Tesseract) in the browser you upload from. No cloud service is involved.
-- **Checking.** A bill counts only after you confirm its fields. Corrections to the
-  category and provider are remembered for the seller's next bill (by its NIP).
-- **Choosing what counts.** The amounts and usage values found on a bill are listed. Tick
-  the ones that count, and they are added up. Each bill can count in cost, usage, both or
-  neither, and the next bill from the same seller starts with the same choice.
-- **Personal details.** For each bill you keep the original, a copy with details blacked
-  out, or no file at all. See [Personal details](#personal-details).
-- **Finding bills.** Sort the list, filter it by date, category, provider and payment, and see
-  when each bill is due. The unpaid figure on the overview opens the bills to pay.
-- **Statistics.** Cost by month and category, this year against the last, usage, price
-  per unit, unpaid and overdue bills. A bill is spread evenly over the days it covers.
-- **In the rest of Home Assistant.** Sensors for dashboards and automations, and long-term
-  statistics named `utility_bills:...` for the Statistics graph card.
+![Overview with total cost, monthly average, unpaid bills and cost by month](docs/images/overview.png)
 
-The reader knows Polish and English bills. Other languages need the fields typed in.
+<sub>All screenshots show made-up bills.</sub>
+
+**[Features](#features) · [Install](#install) · [How to use it](#how-to-use-it) ·
+[Sensors](#sensors-and-automations) · [Settings](#settings) · [Privacy](#privacy) ·
+[Limits](#limits)**
+
+## Features
+
+- **Reads bills for you.** Upload a PDF, a scan or a photo. Amount, dates, usage, provider
+  and invoice number are filled in, and you check them before anything counts.
+- **Hides personal details.** Names, addresses, account and meter numbers are blacked out in
+  the stored copy by default.
+- **Shows cost and usage.** By month and category, this year against the last, and the price
+  per kWh or m³. A bill for two months is spread evenly over the days it covers.
+- **Keeps track of payments.** See what is unpaid, when it is due and what is overdue.
+- **Finds any bill.** Sort the list, and filter it by date, category, provider and payment.
+- **Lets you choose what counts.** Pick the amounts and usage values to include. A bill can
+  count in cost, usage, both or neither.
+- **Works with the rest of Home Assistant.** Sensors for dashboards and automations, and
+  long-term statistics for graphs.
+
+The page is in English and Polish, and follows your Home Assistant theme, dark mode included.
+
+| Overview on a phone | Bills to pay on a phone |
+| :---: | :---: |
+| <img src="docs/images/phone-overview.png" width="280" alt="Overview on a phone in dark mode"> | <img src="docs/images/phone-bills.png" width="280" alt="Bills to pay on a phone in dark mode"> |
 
 ## Install
 
-Follow the [installation guide](docs/installation.md). In short, for Home Assistant 2026.10
-or newer: copy `custom_components/utility_bills` into the `custom_components` folder next
-to your `configuration.yaml`, restart, and add **Utility Bills** in **Settings > Devices &
-services**. The guide also covers updating, removing and common problems.
+You need Home Assistant 2026.10 or newer and an administrator account.
 
-## Options
+1. Copy `custom_components/utility_bills` into the `custom_components` folder next to your
+   `configuration.yaml`.
+2. Restart Home Assistant.
+3. Go to **Settings > Devices & services > Add integration**, and select **Utility Bills**.
 
-In **Settings > Devices & services > Utility Bills > Configure**:
+**Bills** then appears in the sidebar. The [installation guide](docs/installation.md) has
+every step for Home Assistant OS and Docker, and covers updating, removing and common
+problems.
 
-- **Only administrators can see bills** (on by default). Sensors are visible to everyone.
-- **What to keep of an uploaded file** (a copy with personal details
-  hidden by default). This is the choice
-  preselected when you check a bill.
-- **AI Task entity that reads bills** (empty by default). If you pick one, every uploaded
-  file is sent to that AI service as it is, before you can hide anything in it. If it fails, the bill is read locally instead.
+## How to use it
 
-## Personal details
+### 1. Upload a bill
 
-When you choose to keep a copy with details hidden, names, addresses, bank account,
-customer, contract and meter numbers, PESEL and e-mail addresses are marked for you. Check
-the marks: they are a proposal and can miss something. Barcodes and QR codes are never
-found, so drag across them yourself.
+Open **Bills** and select **Upload bills**. You can pick several files at once: PDF, JPEG,
+PNG or WebP, up to 25 MB each. Keep the page open while photos are being read. To enter a
+bill by hand, select **Add without a file**.
 
-The copy is made of page images with black areas drawn into them. It has no text layer and
-no metadata of the original, such as where a photo was taken, and its name is replaced. The
-original is deleted. Pages after the tenth are not in the copy.
+### 2. Check it
 
-If nothing is marked, you are asked before the original is kept.
+![A bill next to the fields read from it, with personal details blacked out](docs/images/check.png)
 
-Until you confirm a bill, its original and the values found on it are stored. A deleted
-original can still be in backups made while it existed.
+- Compare the fields with the bill, and correct what is wrong or missing.
+- If several amounts or usage values were found, tick the ones that count. Ticked values are
+  added up.
+- Check the black areas. Drag across the preview to hide more, or select an area to uncover
+  it. They are see-through here so that you can check them, and solid in the saved copy.
+- Select **Confirm and save**. Until then, the bill is a draft and counts nowhere.
 
-## Where the data is
+The category, the provider name and your choice of what counts are remembered for the next
+bill from the same seller, which is recognized by its tax number (NIP).
 
-Files are in `utility_bills/` and fields in `.storage/utility_bills`, both in the
-configuration folder, so they are part of Home Assistant backups. They are not encrypted
-there, so turn on encryption for the backups. Removing the
-integration leaves them in place.
+### 3. See what is due
 
-## Tests
+![List of bills with filters, sorting and due dates](docs/images/bills.png)
 
-`pip install pytest-homeassistant-custom-component pypdfium2 reportlab && pytest`
-(the sample bills use the DejaVu fonts from `/usr/share/fonts/truetype/dejavu`).
+The **Bills** tab lists everything. Select a column heading to sort by it, a row to open the
+bill, or **To pay** to mark a bill as paid. **Unpaid** on the overview opens only the bills to
+pay, with the earliest due date first.
+
+### 4. Follow cost and usage
+
+![Cost, usage and yearly comparison for electricity](docs/images/usage.png)
+
+On the overview, choose a period from the last month to all bills. Choose a category to also
+see its usage and price per unit.
+
+## Sensors and automations
+
+| Sensor | Overall | Per category |
+| --- | :---: | :---: |
+| Cost this year | ✓ | ✓ |
+| Cost in the last 12 months | ✓ | ✓ |
+| Unpaid bills | ✓ | |
+| Next payment due | ✓ | |
+| Latest bill | | ✓ |
+
+The sensors of a category appear with its first confirmed bill. Cost and usage are also
+long-term statistics, such as `utility_bills:electricity_cost_pln` and
+`utility_bills:electricity_usage_kwh`, for the **Statistics graph** card.
+
+This automation reminds you every morning from three days before a bill is due until it is
+marked as paid:
+
+```yaml
+alias: Remind me about unpaid bills
+triggers:
+  - trigger: time
+    at: "09:00:00"
+conditions:
+  - condition: template
+    value_template: >
+      {{ states('sensor.bills_next_payment_due')
+         <= (now().date() + timedelta(days=3)) | string }}
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Bill to pay
+      message: >
+        Due {{ states('sensor.bills_next_payment_due') }}.
+        Unpaid in total: {{ states('sensor.bills_unpaid_bills', with_unit=True) }}.
+```
+
+If your Home Assistant is not in English, the entity names can differ. You find yours in
+**Settings > Devices & services > Utility Bills**.
+
+## Settings
+
+Go to **Settings > Devices & services > Utility Bills**, and select the gear icon.
+
+<img src="docs/images/options.png" width="700" alt="Settings of the integration">
+
+- **Only administrators can see bills** is on by default. The sensors are visible to everyone
+  either way.
+- **What to keep of an uploaded file** is the choice preselected when you check a bill: a copy
+  with personal details hidden (the default), the original, or no file.
+- **AI Task entity that reads bills** is empty by default. If you pick one, every uploaded file
+  is sent to that AI service as it is, before you can hide anything in it. If it fails, the bill
+  is read locally instead.
+
+## Privacy
+
+**Reading.** PDFs with text are read by Home Assistant. Photos and scans are read by Tesseract
+OCR in your browser. Files leave your devices only if you choose an AI Task entity.
+
+**Hiding.** Names, addresses, bank account, customer, contract and meter numbers, PESEL and
+e-mail addresses are marked for you. The marks are a proposal and can miss something.
+**Barcodes and QR codes are never found**, so cover them yourself. If nothing is marked, you are
+asked before the original is kept.
+
+**The saved copy** is made of page images with the black areas drawn into them. It has no text
+layer, no original file name and no metadata, such as where a photo was taken. It holds the
+first ten pages. The original is deleted when you save, but can still be in backups made
+before that.
+
+**Storage.** Files are in `utility_bills/` and fields in `.storage/utility_bills`, both in the
+configuration folder and in Home Assistant backups. They are not encrypted there, so turn on
+encryption for the backups. Removing the integration leaves them in place.
+
+## Limits
+
+- Fields are found on Polish and English bills. For other languages, type them in.
+- Reading was tested with made-up bills only, so a real layout can need corrections.
+- Repeated bills are not detected in advance: only bills you add are listed as due.
+
+## Development
+
+```bash
+pip install pytest-homeassistant-custom-component pypdfium2 reportlab
+pytest
+```
+
+The sample bills in the tests use the DejaVu fonts from `/usr/share/fonts/truetype/dejavu`.
+`frontend/ocr` contains [tesseract.js](https://github.com/naptha/tesseract.js) and its Polish
+and English language data, under the Apache 2.0 license.
