@@ -76,6 +76,9 @@ SOURCE_OCR: Final = "ocr"
 SOURCE_AI: Final = "ai"
 SOURCE_MANUAL: Final = "manual"
 
+# Bills due within this many days are due soon. The page has the same number.
+SOON_DAYS: Final = 7
+
 MAX_FILE_SIZE: Final = 25 * 1024 * 1024
 MAX_PAGES: Final = 10
 

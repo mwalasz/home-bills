@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from homeassistant.components.media_player import BrowseError
 from homeassistant.components.media_source import (
     BrowseMediaSource,
     MediaSource,
@@ -9,7 +10,6 @@ from homeassistant.components.media_source import (
     PlayMedia,
     Unresolvable,
 )
-from homeassistant.components.media_source.error import BrowseError
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN

@@ -9,11 +9,21 @@ from unittest.mock import patch
 
 import pytest
 from aiohttp import FormData
+from homeassistant.components import media_source
+from homeassistant.components.ai_task import (
+    DATA_COMPONENT,
+    AITaskEntity,
+    AITaskEntityFeature,
+    GenDataTaskResult,
+)
+from homeassistant.components.media_player import BrowseError
+from homeassistant.components.media_source import Unresolvable
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from PIL import Image
 from pytest_homeassistant_custom_component.components.recorder.common import (
@@ -654,3 +664,76 @@ async def test_colors(entry, hass, hass_ws_client) -> None:
     socket = await hass_ws_client()
     for wrong in ({"gas": "#ff0000"}, {"car": "red"}):
         assert not (await ws(socket, "set_colors", colors=wrong))["success"]
+
+
+async def test_unpaid_sensor_before_the_month(
+    entry, hass, hass_ws_client, freezer
+) -> None:
+    """A rent for next month counts as unpaid once it is due within a week."""
+    socket = await hass_ws_client()
+    freezer.move_to("2026-04-29T12:00:00+00:00")
+    period = {"period_start": "2026-05-01", "period_end": "2026-05-31"}
+    for amount, due in ((100.0, "2026-05-02"), (7.0, "2026-05-20")):
+        fields = {**GAS_BILL, **period, "issue_date": None, "due_date": due}
+        fields |= {"amount": amount, "paid": False}
+        assert (await ws(socket, "save", fields=fields))["success"]
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.bills_unpaid_bills").state) == 100
+
+
+async def test_media_source(entry, hass, hass_client) -> None:
+    """The AI gets a bill by its id only, and nobody can browse the bills."""
+    assert await async_setup_component(hass, "media_source", {})
+    bill = await (await upload(await hass_client(), make_pdf(GAS))).json()
+    url = f"media-source://{DOMAIN}"
+    media = await media_source.async_resolve_media(hass, f"{url}/{bill['id']}", None)
+    assert media.mime_type == "application/pdf"
+    assert media.path == entry.runtime_data.path(bill)
+    with pytest.raises(Unresolvable):
+        await media_source.async_resolve_media(hass, f"{url}/other", None)
+    with pytest.raises(BrowseError):
+        await media_source.async_browse_media(hass, url)
+
+
+async def test_ai_task_gets_the_file(entry, hass, hass_client) -> None:
+    """Nothing of Home Assistant is replaced here, only the AI service itself."""
+    for component in ("homeassistant", "media_source", "ai_task"):
+        assert await async_setup_component(hass, component, {})
+    data = make_pdf(ELECTRICITY)
+    seen = []
+
+    class Reader(AITaskEntity):
+        _attr_supported_features = (
+            AITaskEntityFeature.GENERATE_DATA | AITaskEntityFeature.SUPPORT_ATTACHMENTS
+        )
+        entity_id = "ai_task.reader"
+
+        async def _async_generate_data(self, task, chat_log) -> GenDataTaskResult:
+            seen.extend(item.path.read_bytes() for item in task.attachments)
+            return GenDataTaskResult(
+                conversation_id=chat_log.conversation_id,
+                data={"category": "gas", "amount": 12.5},
+            )
+
+    await hass.data[DATA_COMPONENT].async_add_entities([Reader()])
+    object.__setattr__(entry, "options", {"ai_task_entity": "ai_task.reader"})
+    bill = await (await upload(await hass_client(), data)).json()
+    assert "ai_error" not in bill
+    assert (bill["source"], bill["amount"]) == ("ai", 12.5)
+    assert seen == [data]
+
+
+async def test_adding_the_integration(
+    recorder_mock, hass, enable_custom_integrations
+) -> None:
+    """It is added after one confirmation, and only once."""
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert (flow["type"], flow["step_id"]) == ("form", "user")
+    with patch("custom_components.utility_bills.async_setup_entry", return_value=True):
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+        await hass.async_block_till_done()
+    assert result["type"] == "create_entry"
+    again = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    assert (again["type"], again["reason"]) == ("abort", "single_instance_allowed")

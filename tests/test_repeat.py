@@ -74,3 +74,20 @@ def test_upcoming() -> None:
     """A bill is upcoming until its month begins."""
     assert stats.is_upcoming(RENT, date(2025, 12, 31))
     assert not stats.is_upcoming(RENT, date(2026, 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("due", "paid", "expected"),
+    [
+        ("2026-01-02", False, True),
+        ("2026-01-05", False, True),
+        ("2026-01-06", False, False),
+        ("2025-12-20", False, True),
+        (None, False, False),
+        ("2026-01-02", True, False),
+    ],
+)
+def test_unpaid_before_its_month(due, paid, expected) -> None:
+    """A rent for January that is due soon has to be paid in December."""
+    bill = {**RENT, "due_date": due, "paid": paid}
+    assert stats.is_unpaid(bill, date(2025, 12, 29)) is expected

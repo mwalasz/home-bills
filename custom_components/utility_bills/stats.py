@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Any
 
-from .const import STATUS_CONFIRMED
+from .const import SOON_DAYS, STATUS_CONFIRMED
 
 type Bill = dict[str, Any]
 type Daily = dict[date, float]
@@ -57,6 +57,15 @@ def is_upcoming(bill: Bill, today: date) -> bool:
     """Tell if a bill is for a month that has not begun."""
     day = bill.get("issue_date") or bill.get("period_start") or bill.get("due_date")
     return bool(day) and day[:7] > f"{today:%Y-%m}"
+
+
+def is_unpaid(bill: Bill, today: date) -> bool:
+    """Tell if a bill has to be paid now, and not only in a later month."""
+    if bill["paid"]:
+        return False
+    soon = (today + timedelta(days=SOON_DAYS)).isoformat()
+    due = bill.get("due_date")
+    return bool(due and due <= soon) or not is_upcoming(bill, today)
 
 
 def _has_usage(bill: Bill) -> bool:

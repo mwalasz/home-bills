@@ -66,7 +66,8 @@ bill by hand, select **Add without a file**.
 A bill without a file can be repeated. Under **Repeat for other months**, choose the first
 and the last month, or only one of them for a single month. The dates move along, months that
 already have the bill are skipped, and a bill for two months goes into every other month.
-Later months are listed as **Upcoming**, and count once they begin.
+Later months are listed as **Upcoming**, and count once they begin. A bill that is due within a
+week is listed as **Due soon** and as unpaid even before that.
 
 ### 2. Check it
 
@@ -100,9 +101,9 @@ it shows. Select the status there to mark one as paid.
 | Status | Meaning |
 | --- | --- |
 | **To pay** | Not paid, and due in more than a week or without a due date |
-| **Due soon** | Not paid, and due within a week |
+| **Due soon** | Not paid, and due within a week, also for a month that has not begun |
 | **Overdue** | Not paid, and the due date has passed |
-| **Upcoming** | For a month that has not begun |
+| **Upcoming** | For a month that has not begun, and due in more than a week |
 | **Paid** | You marked it as paid |
 | **To check** | Read from a file, and waiting for you to confirm it |
 
@@ -217,6 +218,7 @@ encryption for the backups. Removing the integration leaves them in place.
 pip install -r tests/requirements.txt
 ruff check . && ruff format --check .
 pytest
+node --test tests/frontend/*.mjs
 ```
 
 To release a version, raise it in `manifest.json` and `const.py`, and describe it in
