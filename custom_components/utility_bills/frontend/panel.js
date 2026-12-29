@@ -11,6 +11,9 @@ const RANGES = ["1", "3", "6", "12", "24", "year", "all"];
 const DAY = 864e5;
 const SOON_DAYS = 7;
 const MOST_URGENT = 5;
+const RETRY_MS = 3000;
+// What the server, or Home Assistant before it knows this integration, says while there are no bills.
+const PROBLEMS = { ha_starting: "starting_ha", unknown_command: "starting_ha", starting: "starting", not_set_up: "not_set_up", disabled: "disabled", failed: "start_failed" };
 const ALL_BILLS = { range: "all", from: "", to: "", category: "", provider: "", status: "all", sort: "date", order: "desc" };
 const billDay = (b) => b.issue_date ?? b.period_end ?? b.due_date;
 const CHART_KEY = "home-bills-charts";
@@ -35,6 +38,7 @@ class UtilityBillsPanel extends HTMLElement {
     this.urls = [];
     this.queue = Promise.resolve();
     this.listen();
+    this.onReady = () => { this.subscription = undefined; this.subscribe(); };
   }
 
   set hass(hass) {
@@ -70,6 +74,9 @@ class UtilityBillsPanel extends HTMLElement {
 
   disconnectedCallback() {
     this.resizer?.disconnect();
+    clearTimeout(this.retry);
+    this.connection?.removeEventListener("ready", this.onReady);
+    this.connection = undefined;
     this.subscription?.then((stop) => stop()).catch(() => {});
     this.subscription = undefined;
     this.releaseImages();
@@ -77,17 +84,44 @@ class UtilityBillsPanel extends HTMLElement {
 
   subscribe() {
     if (this.subscription) return;
-    this.subscription = this._hass.connection.subscribeMessage(
+    clearTimeout(this.retry);
+    if (!this.connection) {
+      // After a restart Home Assistant answers before the bills are loaded, so
+      // subscribing again is done here, where a refusal can be tried again.
+      this.connection = this._hass.connection;
+      this.connection.addEventListener("ready", this.onReady);
+    }
+    const attempt = this.connection.subscribeMessage(
       (data) => {
         this.data = data;
+        this.problem = undefined;
         if (!this.editing) this.render();
       },
       { type: "utility_bills/subscribe" },
+      { resubscribe: false },
     );
-    this.subscription.catch((error) => {
-      this.loadError = error.message || String(error);
-      this.render();
+    this.subscription = attempt;
+    attempt.catch((error) => {
+      if (this.subscription !== attempt) return;
+      this.subscription = undefined;
+      // Without a connection, Home Assistant tells it, and "ready" follows.
+      if (typeof error?.code === "number") return;
+      const problem = PROBLEMS[error?.code] ?? "load_error";
+      const changed = problem !== this.problem;
+      this.problem = problem;
+      this.problemText = error?.message || String(error);
+      if (changed && !this.editing) this.render();
+      this.retry = setTimeout(() => { if (this.isConnected) this.subscribe(); }, RETRY_MS);
     });
+  }
+
+  /** Say why there are no bills, or why those shown may be old. */
+  problemCard() {
+    const { t, problem } = this;
+    if (!problem) return "";
+    const waiting = ["starting", "starting_ha"].includes(problem);
+    const text = t(waiting && this.data ? "stale" : problem, { error: t.server(this.problemText) });
+    return `<p class="card ${waiting ? "wait" : "error"}" role="status" style="margin:0">${waiting ? "<b></b>" : ""}<span>${esc(text)}</span></p>`;
   }
 
   call(type, values) {
@@ -129,11 +163,11 @@ class UtilityBillsPanel extends HTMLElement {
     Object.assign(header.firstChild, { hass: this._hass, narrow: this._narrow });
 
     const body = this.shadowRoot.getElementById("body");
-    if (this.loadError) {
-      body.innerHTML = `<main><p class="card error">${esc(t("load_error", { error: this.loadError }))}</p></main>`;
+    if (!this.data) {
+      body.innerHTML = this.problem ? `<main>${this.problemCard()}</main>` : "";
       return;
     }
-    if (!this.data) return;
+    for (const [category, name] of Object.entries(this.data.colors)) this.style.setProperty(`--${category}`, `var(--c-${name})`);
     const { bills } = this.data;
     this.drafts = bills.filter((b) => b.status === "draft").sort((a, b) => a.created_at.localeCompare(b.created_at));
     this.confirmed = bills.filter((b) => b.status === "confirmed");
@@ -146,9 +180,12 @@ class UtilityBillsPanel extends HTMLElement {
     const content = this.confirmed.length
       ? this.tab === "overview" ? this.urgent() + this.overview() : this.list()
       : `<section class="card empty"><h2>${t("empty_title")}</h2><p>${t("empty_text")}</p>${this.uploadButtons()}</section>`;
-    body.innerHTML = `<main><div class="jobs" role="status"></div>${this.draftList()}${content}</main>`;
+    const focused = this.shadowRoot.activeElement?.dataset;
+    const again = focused?.color && `[data-of="${focused.of}"][data-color="${focused.color}"]`;
+    body.innerHTML = `<main>${this.problemCard()}<div class="jobs" role="status"></div>${this.draftList()}${content}</main>`;
     this.showJobs();
     this.toggleDates();
+    if (again) this.shadowRoot.querySelector(again)?.focus({ preventScroll: true });
   }
 
   uploadButtons() {
@@ -191,6 +228,33 @@ class UtilityBillsPanel extends HTMLElement {
     const now = this.charts[key] === other ? other : "bars";
     return `<div class="head"><h2>${esc(title)}</h2><div class="switch" role="group" aria-label="${this.t("chart_type")}">${["bars", other]
       .map((view) => `<button data-chart="${key}" data-view="${view}" aria-pressed="${view === now}">${this.t(view)}</button>`).join("")}</div></div>`;
+  }
+
+  // --- Colours --------------------------------------------------------------
+
+  colorCard() {
+    const { t, data } = this;
+    const rows = data.categories.map((c) => `<div><span id="of-${c}">${t(c)}</span><div class="swatches" role="radiogroup" aria-labelledby="of-${c}">${data.palette
+      .map((name) => {
+        const owner = data.categories.find((o) => o !== c && data.colors[o] === name);
+        return `<button role="radio" data-of="${c}" data-color="${name}" aria-checked="${data.colors[c] === name}" style="--c:var(--c-${name})" aria-label="${t(`c_${name}`)}" title="${t(`c_${name}`)}${owner ? ` (${t(owner)})` : ""}"></button>`;
+      }).join("")}</div></div>`).join("");
+    return `<section class="card colors"><h2>${t("color_title")}</h2><p class="note">${t("color_hint")}</p>${rows}
+      <div class="row"><button class="primary" data-colors>${t("done")}</button><button data-color-reset>${t("color_reset")}</button></div></section>`;
+  }
+
+  async chooseColor(category, name) {
+    const colors = { ...this.data.colors };
+    // Two categories never share a colour, or they could not be told apart.
+    const owner = Object.keys(colors).find((c) => c !== category && colors[c] === name);
+    if (owner) colors[owner] = colors[category];
+    colors[category] = name;
+    await this.saveColors(colors);
+  }
+
+  async saveColors(colors) {
+    try { await this.call("set_colors", { colors }); }
+    catch (error) { this.notice(this.t.server(error.message || String(error))); }
   }
 
   // --- Statistics -----------------------------------------------------------
@@ -288,7 +352,8 @@ class UtilityBillsPanel extends HTMLElement {
       ${this.range === "month" ? this.monthPicker(first, last, option) : ""}
       <label>${t("category")}<select data-filter="category">${option("", t("all_categories"), category)}${used.map((c) => option(c, t(c), category)).join("")}</select></label>
       ${currencies.length > 1 ? `<label>${t("currency")}<select data-filter="currency">${currencies.map((c) => option(c, c, currency)).join("")}</select></label>` : ""}
-      <div class="row push">${this.uploadButtons()}</div></div>`;
+      <button data-colors aria-expanded="${Boolean(this.coloring)}">${t("colors")}</button>
+      <div class="row push">${this.uploadButtons()}</div></div>${this.coloring ? this.colorCard() : ""}`;
 
     // Headline numbers
     const total = this.sum(data.cost, shown, category, currency);
@@ -355,7 +420,7 @@ class UtilityBillsPanel extends HTMLElement {
       const year = last.slice(0, 4);
       const past = String(year - 1);
       const twelve = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
-      const pair = [past, year].map((y, i) => ({ name: y, color: i ? (category ? color(category) : "var(--electricity)") : "var(--neutral)", values: twelve.map((m) => (`${y}-${m}` > last ? null : this.sum(data.cost, [`${y}-${m}`], category, currency))) }));
+      const pair = [past, year].map((y, i) => ({ name: y, color: i ? (category ? color(category) : "var(--c-blue)") : "var(--neutral)", values: twelve.map((m) => (`${y}-${m}` > last ? null : this.sum(data.cost, [`${y}-${m}`], category, currency))) }));
       const short = twelve.map((m) => new Date(`2026-${m}-15T12:00`).toLocaleDateString(this._hass.language, { month: "short" }));
       const name = t("year_compare", { year, previous: past });
       cards.push(`<section class="card">${this.chartHead(name, "year", "lines")}${legend(pair)}
@@ -962,7 +1027,10 @@ class UtilityBillsPanel extends HTMLElement {
       this.chosenMonth = dataset.month;
       this.render();
       this.shadowRoot.querySelector(`[data-step="${dataset.step}"]`)?.focus();
-    } else if (dataset.chart) this.chooseChart(dataset.chart, dataset.view);
+    } else if ("colors" in dataset) { this.coloring = !this.coloring; this.render(); }
+    else if (dataset.color) await this.chooseColor(dataset.of, dataset.color);
+    else if ("colorReset" in dataset) await this.saveColors({});
+    else if (dataset.chart) this.chooseChart(dataset.chart, dataset.view);
     else if (dataset.mark) {
       this.marks[target.parentNode.dataset.boxes].splice(Number(dataset.mark), 1);
       this.showMarks();

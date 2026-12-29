@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "utility_bills"
-VERSION: Final = "0.5.0"
+VERSION: Final = "0.6.0"
 
 CONF_ADMIN_ONLY: Final = "admin_only"
 CONF_AI_TASK_ENTITY: Final = "ai_task_entity"
@@ -20,7 +20,6 @@ KEEP_NOTHING: Final = "nothing"
 KEEP_FILE_CHOICES: Final = (KEEP_ORIGINAL, KEEP_REDACTED, KEEP_NOTHING)
 DEFAULT_KEEP_FILE: Final = KEEP_REDACTED
 
-# Order matters: the panel assigns chart colours by position.
 CATEGORIES: Final = (
     "electricity",
     "gas",
@@ -32,6 +31,33 @@ CATEGORIES: Final = (
     "phone",
     "other",
 )
+
+# Colours to choose from. The panel has a light and a dark shade of each.
+COLORS: Final = (
+    "blue",
+    "sky",
+    "teal",
+    "green",
+    "lime",
+    "yellow",
+    "orange",
+    "brown",
+    "red",
+    "pink",
+    "purple",
+    "gray",
+)
+DEFAULT_COLORS: Final[dict[str, str]] = {
+    "electricity": "blue",
+    "gas": "orange",
+    "water": "sky",
+    "internet": "yellow",
+    "heating": "red",
+    "waste": "green",
+    "rent": "purple",
+    "phone": "pink",
+    "other": "gray",
+}
 
 # Units a category can be metered in, the preferred one first.
 CATEGORY_UNITS: Final[dict[str, tuple[str, ...]]] = {

@@ -98,6 +98,15 @@ const EN = {
   draft: "To check",
   mark_paid: "Mark as paid",
   mark_unpaid: "Mark as not paid",
+  starting_ha: "Home Assistant is still starting. Your bills appear here as soon as they are ready.",
+  starting: "Home Bills is still starting. Your bills appear here as soon as they are ready.",
+  stale: "Home Bills is still starting. Until it is ready, you see the bills from before the restart.",
+  not_set_up: "Home Bills is not set up. Add it in Settings > Devices & services.",
+  disabled: "Home Bills is disabled. Enable it in Settings > Devices & services.",
+  start_failed: "Home Bills could not start. The reason is in Settings > System > Logs. This page keeps trying.",
+  colors: "Colors", color_title: "Colors of the categories", color_reset: "Use the usual colors", done: "Done",
+  color_hint: "The colors are the same for everyone who uses this page. If another category already has the color, the two swap.",
+  c_blue: "Blue", c_sky: "Sky blue", c_teal: "Teal", c_green: "Green", c_lime: "Lime", c_yellow: "Yellow", c_orange: "Orange", c_brown: "Brown", c_red: "Red", c_pink: "Pink", c_purple: "Purple", c_gray: "Gray",
 };
 const PL = {
   title: "Rachunki", overview: "Przegląd", bills: "Rachunki",
@@ -199,6 +208,15 @@ const PL = {
   draft: "Do sprawdzenia",
   mark_paid: "Oznacz jako opłacony",
   mark_unpaid: "Oznacz jako nieopłacony",
+  starting_ha: "Home Assistant jeszcze się uruchamia. Rachunki pojawią się tutaj, gdy będą gotowe.",
+  starting: "Home Bills jeszcze się uruchamia. Rachunki pojawią się tutaj, gdy będą gotowe.",
+  stale: "Home Bills jeszcze się uruchamia. Do tego czasu widzisz rachunki sprzed ponownego uruchomienia.",
+  not_set_up: "Home Bills nie jest skonfigurowany. Dodaj go w Ustawienia > Urządzenia oraz usługi.",
+  disabled: "Home Bills jest wyłączony. Włącz go w Ustawienia > Urządzenia oraz usługi.",
+  start_failed: "Nie udało się uruchomić Home Bills. Przyczyna jest w Ustawienia > System > Logi. Ta strona próbuje dalej.",
+  colors: "Kolory", color_title: "Kolory kategorii", color_reset: "Przywróć domyślne kolory", done: "Gotowe",
+  color_hint: "Kolory są takie same dla wszystkich, którzy korzystają z tej strony. Jeśli inna kategoria ma już ten kolor, zamienią się kolorami.",
+  c_blue: "Niebieski", c_sky: "Błękitny", c_teal: "Morski", c_green: "Zielony", c_lime: "Limonkowy", c_yellow: "Żółty", c_orange: "Pomarańczowy", c_brown: "Brązowy", c_red: "Czerwony", c_pink: "Różowy", c_purple: "Fioletowy", c_gray: "Szary",
 };
 // Messages the server sends in English.
 const SERVER_PL = {
@@ -217,6 +235,11 @@ const SERVER_PL = {
   "The first month is after the last one": "Pierwszy miesiąc jest późniejszy niż ostatni",
   "Choose at most 60 months": "Wybierz najwyżej 60 miesięcy",
   "Only a bill that is not confirmed can be read again": "Ponownie odczytać można tylko niezatwierdzony rachunek",
+  "Home Assistant is still starting": "Home Assistant jeszcze się uruchamia",
+  "Home Bills is still starting": "Home Bills jeszcze się uruchamia",
+  "Home Bills is not set up": "Home Bills nie jest skonfigurowany",
+  "Home Bills is disabled": "Home Bills jest wyłączony",
+  "Home Bills could not start": "Nie udało się uruchomić Home Bills",
   "This bill no longer exists": "Ten rachunek już nie istnieje",
 };
 

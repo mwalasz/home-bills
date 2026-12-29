@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from typing import Any
@@ -10,7 +11,8 @@ import voluptuous as vol
 from aiohttp import BodyPartReader, web
 from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
@@ -18,9 +20,11 @@ from . import documents, similar, stats
 from .const import (
     CATEGORIES,
     CATEGORY_UNITS,
+    COLORS,
     CONF_ADMIN_ONLY,
     CONF_KEEP_FILE,
     DEFAULT_ADMIN_ONLY,
+    DEFAULT_COLORS,
     DEFAULT_KEEP_FILE,
     DOMAIN,
     KEEP_FILE_CHOICES,
@@ -38,10 +42,31 @@ _FILE_HEADERS = {
     "Content-Security-Policy": "sandbox; default-src 'none'",
 }
 
+_FAILED = (
+    ConfigEntryState.SETUP_ERROR,
+    ConfigEntryState.SETUP_RETRY,
+    ConfigEntryState.MIGRATION_ERROR,
+    ConfigEntryState.FAILED_UNLOAD,
+)
+
 
 def _get_manager(hass: HomeAssistant) -> BillManager | None:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     return entries[0].runtime_data if entries else None
+
+
+def _why_not(hass: HomeAssistant) -> tuple[str, str]:
+    """Return a code and a message for why there is no manager right now."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        return "not_set_up", "Home Bills is not set up"
+    if entries[0].disabled_by:
+        return "disabled", "Home Bills is disabled"
+    if entries[0].state in _FAILED:
+        return "failed", "Home Bills could not start"
+    if hass.state is not CoreState.running:
+        return "ha_starting", "Home Assistant is still starting"
+    return "starting", "Home Bills is still starting"
 
 
 def _may_use(manager: BillManager, user: Any) -> bool:
@@ -60,6 +85,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_subscribe,
         ws_save,
         ws_find_similar,
+        ws_set_colors,
         ws_paid,
         ws_delete,
         ws_ocr,
@@ -77,7 +103,10 @@ class _BillView(HomeAssistantView):
     def _manager(self, request: web.Request) -> BillManager:
         manager = _get_manager(request.app[KEY_HASS])
         if manager is None:
-            raise web.HTTPNotFound
+            raise web.HTTPServiceUnavailable(
+                text=json.dumps({"message": _why_not(request.app[KEY_HASS])[1]}),
+                content_type="application/json",
+            )
         if not _may_use(manager, request[KEY_HASS_USER]):
             raise web.HTTPForbidden
         return manager
@@ -185,7 +214,7 @@ def _command(schema: dict[Any, Any]) -> Callable[[_Handler], Any]:
         ) -> None:
             manager = _get_manager(hass)
             if manager is None:
-                connection.send_error(msg["id"], "not_loaded", "Bills is not set up")
+                connection.send_error(msg["id"], *_why_not(hass))
                 return
             if not _may_use(manager, connection.user):
                 connection.send_error(msg["id"], "unauthorized", "Unauthorized")
@@ -210,6 +239,8 @@ def _snapshot(manager: BillManager) -> dict[str, Any]:
         "usage": stats.monthly(usage),
         "categories": CATEGORIES,
         "category_units": CATEGORY_UNITS,
+        "colors": {**DEFAULT_COLORS, **manager.colors},
+        "palette": COLORS,
         "currency": manager.hass.config.currency,
         "keep_file": manager.entry.options.get(CONF_KEEP_FILE, DEFAULT_KEEP_FILE),
     }
@@ -272,6 +303,22 @@ async def ws_save(
         msg.get("boxes"),
         msg.get("months"),
     )
+
+
+@_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_colors",
+        # Categories left out get their usual colour.
+        vol.Required("colors"): {vol.In(CATEGORIES): vol.In(COLORS)},
+    }
+)
+async def ws_set_colors(
+    manager: BillManager,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Choose the colours of the categories."""
+    await manager.async_set_colors(msg["colors"])
 
 
 @_command(

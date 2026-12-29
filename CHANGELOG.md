@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Choose the color of each category from twelve predefined ones: select **Colors** on the overview.
+- The usual colors are easier to tell apart, in light and dark mode. Gas and phone, for example, looked almost the same. The colors of **Due soon** and **Upcoming** also stand out more.
+- While Home Assistant starts, the page says so and shows your bills as soon as they are ready. Before, it said that Bills is not set up, and stayed like that until you reloaded it.
+- A page that was open during a restart keeps following changes afterwards.
+
 ## 0.5.0
 
 - Look at any single month: choose **Choose a month** as the period of the overview. It shows each category next to the month before and the same month a year earlier, and lists the bills of that month.

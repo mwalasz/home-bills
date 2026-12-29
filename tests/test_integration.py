@@ -11,6 +11,8 @@ import pytest
 from aiohttp import FormData
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
+from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from PIL import Image
@@ -599,3 +601,56 @@ async def test_find_similar(entry, hass_client, hass_ws_client) -> None:
     # It is only a warning, so the bill can still be saved.
     answer = await ws(socket, "save", bill_id=draft["id"], fields=fields)
     assert answer["success"], answer
+
+
+async def test_why_not(entry, hass, hass_client, hass_ws_client) -> None:
+    """Without bills to show, the page is told what is really going on."""
+    client, socket = await hass_client(), await hass_ws_client()
+
+    async def why() -> tuple[str, str]:
+        error = (await ws(socket, "subscribe"))["error"]
+        response = await upload(client, make_pdf(ELECTRICITY))
+        assert response.status == 503
+        assert (await response.json())["message"] == error["message"]
+        return error["code"], error["message"]
+
+    entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+    assert await why() == ("starting", "Home Bills is still starting")
+    hass.set_state(CoreState.starting)
+    assert await why() == ("ha_starting", "Home Assistant is still starting")
+    entry.mock_state(hass, ConfigEntryState.SETUP_ERROR)
+    assert (await why())[0] == "failed"
+    hass.set_state(CoreState.running)
+
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    assert (await ws(socket, "subscribe"))["success"]
+    await socket.receive_json()
+    disable = ConfigEntryDisabler.USER
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, disable)
+    assert (await why())[0] == "disabled"
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert (await why())[0] == "not_set_up"
+
+
+async def test_colors(entry, hass, hass_ws_client) -> None:
+    """The chosen colours stay, and only the predefined ones are taken."""
+    socket = await hass_ws_client()
+    assert (await ws(socket, "subscribe"))["success"]
+    event = (await socket.receive_json())["event"]
+    assert set(event["colors"]) == set(event["categories"])
+    # No two categories look the same, and every colour can be chosen.
+    assert len(set(event["colors"].values())) == len(event["categories"])
+    assert set(event["colors"].values()) <= set(event["palette"])
+
+    await socket.send_json_auto_id(
+        {"type": f"{DOMAIN}/set_colors", "colors": {"gas": "teal"}}
+    )
+    answers = [await socket.receive_json() for _ in range(2)]
+    changed = next(a["event"] for a in answers if a["type"] == "event")
+    assert changed["colors"] == {**event["colors"], "gas": "teal"}
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.colors == {"gas": "teal"}
+
+    socket = await hass_ws_client()
+    for wrong in ({"gas": "#ff0000"}, {"car": "red"}):
+        assert not (await ws(socket, "set_colors", colors=wrong))["success"]
