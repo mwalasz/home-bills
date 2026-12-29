@@ -1,5 +1,6 @@
 import { esc, grouped, legend, lines, pie, ranked, stacked, table } from "./charts.js";
 import { translator } from "./i18n.js";
+import { billDay, DAY, isLate, isUnpaid, isUpcoming, partOf, shiftMonth, statusOf, swapColor } from "./logic.js";
 import { recognise } from "./ocr.js";
 import { statusChip, statusLabel } from "./status.js";
 import styles from "./styles.js";
@@ -8,20 +9,12 @@ const TEXT_FIELDS = ["provider", "invoice_number", "issue_date", "due_date", "pe
 const COMPARED = ["category", "provider", "invoice_number", "issue_date", "due_date", "period_start", "period_end", "amount", "currency", "usage"];
 const CHECKED = ["category", "provider", "issue_date", "due_date", "period_start", "amount"];
 const RANGES = ["1", "3", "6", "12", "24", "year", "all"];
-const DAY = 864e5;
-const SOON_DAYS = 7;
 const MOST_URGENT = 5;
 const RETRY_MS = 3000;
 // What the server, or Home Assistant before it knows this integration, says while there are no bills.
 const PROBLEMS = { ha_starting: "starting_ha", unknown_command: "starting_ha", starting: "starting", not_set_up: "not_set_up", disabled: "disabled", failed: "start_failed" };
 const ALL_BILLS = { range: "all", from: "", to: "", category: "", provider: "", status: "all", sort: "date", order: "desc" };
-const billDay = (b) => b.issue_date ?? b.period_end ?? b.due_date;
 const CHART_KEY = "home-bills-charts";
-const shiftMonth = (month, by) => {
-  const [y, m] = month.split("-").map(Number);
-  const index = y * 12 + m - 1 + by;
-  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
-};
 const sameNumber = (a, b) => Math.abs(a - b) < 0.0005;
 
 class UtilityBillsPanel extends HTMLElement {
@@ -38,7 +31,12 @@ class UtilityBillsPanel extends HTMLElement {
     this.urls = [];
     this.queue = Promise.resolve();
     this.listen();
-    this.onReady = () => { this.subscription = undefined; this.subscribe(); };
+    this.onReady = () => {
+      // One that was still waiting for the connection would come in as a second one.
+      this.subscription?.then((stop) => stop()).catch(() => {});
+      this.subscription = undefined;
+      this.subscribe();
+    };
   }
 
   set hass(hass) {
@@ -128,6 +126,12 @@ class UtilityBillsPanel extends HTMLElement {
     return this._hass.callWS({ type: `utility_bills/${type}`, ...values });
   }
 
+  /** Make a change that has no form to show an error in. */
+  async tryCall(type, values) {
+    try { await this.call(type, values); }
+    catch (error) { this.notice(this.t.server(error.message || String(error)), true); }
+  }
+
   // --- Formatting -----------------------------------------------------------
 
   number(value, digits = 0) {
@@ -165,6 +169,11 @@ class UtilityBillsPanel extends HTMLElement {
     const body = this.shadowRoot.getElementById("body");
     if (!this.data) {
       body.innerHTML = this.problem ? `<main>${this.problemCard()}</main>` : "";
+      return;
+    }
+    if (!this.data.colors) {
+      // The files of an update are in place, but the old version still runs.
+      body.innerHTML = `<main><p class="card" role="status">${t("restart_needed")}</p></main>`;
       return;
     }
     for (const [category, name] of Object.entries(this.data.colors)) this.style.setProperty(`--${category}`, `var(--c-${name})`);
@@ -244,17 +253,14 @@ class UtilityBillsPanel extends HTMLElement {
   }
 
   async chooseColor(category, name) {
-    const colors = { ...this.data.colors };
-    // Two categories never share a colour, or they could not be told apart.
-    const owner = Object.keys(colors).find((c) => c !== category && colors[c] === name);
-    if (owner) colors[owner] = colors[category];
-    colors[category] = name;
-    await this.saveColors(colors);
+    // A choice made just before may not have come back from the server yet.
+    await this.saveColors(swapColor({ ...this.data.colors, ...this.savingColors }, category, name));
   }
 
   async saveColors(colors) {
-    try { await this.call("set_colors", { colors }); }
-    catch (error) { this.notice(this.t.server(error.message || String(error))); }
+    this.savingColors = colors;
+    await this.tryCall("set_colors", { colors });
+    if (this.savingColors === colors) this.savingColors = undefined;
   }
 
   // --- Statistics -----------------------------------------------------------
@@ -287,17 +293,6 @@ class UtilityBillsPanel extends HTMLElement {
     return rows.reduce((a, r) => (wanted.has(r.month) && (!category || r.category === category) && r.unit === unit ? a + r.value : a), 0);
   }
 
-  /** Which part of a bill belongs to a month, when it is spread over its days. */
-  partOf(b, month) {
-    const time = (iso) => Date.parse(`${iso}T00:00Z`);
-    const spread = b.period_start && b.period_end >= b.period_start;
-    const day = b.issue_date ?? b.due_date;
-    if (!spread) return day?.startsWith(month) ? 1 : 0;
-    const [start, end] = [time(b.period_start), time(b.period_end) + DAY];
-    const days = Math.min(end, time(`${shiftMonth(month, 1)}-01`)) - Math.max(start, time(`${month}-01`));
-    return Math.max(0, days) / (end - start);
-  }
-
   /** One month: each category next to earlier months, and the bills behind it. */
   monthCards(month, first, used, metered) {
     const { t, data, category, currency } = this;
@@ -314,7 +309,7 @@ class UtilityBillsPanel extends HTMLElement {
       <tbody>${rows.map(({ c, cells }) => `<tr><td><i style="background:var(--${c})"></i>${t(c)}</td>${cells.map((x) => `<td>${x.html}</td>`).join("")}</tr>`).join("")}${totals}</tbody></table></section>`;
 
     const bills = this.confirmed
-      .map((b) => ({ b, part: this.partOf(b, month) }))
+      .map((b) => ({ b, part: partOf(b, month) }))
       .filter(({ b, part }) => part && b.currency === currency && (!category || b.category === category))
       .sort((x, y) => (y.b.amount ?? 0) * y.part - (x.b.amount ?? 0) * x.part);
     const lines = bills.map(({ b, part }) => {
@@ -368,8 +363,8 @@ class UtilityBillsPanel extends HTMLElement {
       ? [-1, -12].map((by) => shiftMonth(single, by)).filter((m) => m >= first).map((m) => delta(this.sum(data.cost, [m], category, currency), t("versus_month", { month: this.month(m, true) }))).join("")
       : delta(previous, t("versus"));
     const tile = (label, value, extra = "") => `<div class="card tile"><span>${esc(label)}</span><strong>${esc(value)}</strong>${extra}</div>`;
-    const unpaid = this.confirmed.filter((b) => !b.paid && !this.isUpcoming(b) && b.currency === currency && (!category || b.category === category));
-    const overdue = unpaid.filter((b) => b.due_date && b.due_date < this.today()).length;
+    const unpaid = this.confirmed.filter((b) => isUnpaid(b, this.today()) && b.currency === currency && (!category || b.category === category));
+    const overdue = unpaid.filter((b) => this.isLate(b)).length;
     const tiles = [
       tile(t("total_cost"), this.money(total), deltas),
       ...(single ? [] : [tile(t("monthly_average"), this.money(total / active), `<small class="muted">${esc([...new Set([titles[0], titles.at(-1)])].join(" – "))}</small>`)]),
@@ -486,21 +481,15 @@ class UtilityBillsPanel extends HTMLElement {
   // --- List -----------------------------------------------------------------
 
   isLate(b) {
-    return !b.paid && Boolean(b.due_date) && b.due_date < this.today();
+    return isLate(b, this.today());
   }
 
   isUpcoming(b) {
-    const day = b.issue_date ?? b.period_start ?? b.due_date;
-    return Boolean(day) && day.slice(0, 7) > this.today().slice(0, 7);
+    return isUpcoming(b, this.today());
   }
 
-  /** The one state shown for a bill. */
   statusOf(b) {
-    if (b.status === "draft") return "draft";
-    if (b.paid) return "paid";
-    if (this.isLate(b)) return "overdue";
-    if (this.isUpcoming(b)) return "upcoming";
-    return b.due_date && Date.parse(b.due_date) - Date.parse(this.today()) <= SOON_DAYS * DAY ? "due_soon" : "to_pay";
+    return statusOf(b, this.today());
   }
 
   chip(b) {
@@ -562,7 +551,7 @@ class UtilityBillsPanel extends HTMLElement {
     }
     // "Last month" looks back, so it leaves out bills repeated for later months.
     const past = Number(filter.range) > 0;
-    const status = { all: () => true, paid: (b) => b.paid, unpaid: (b) => !b.paid && !this.isUpcoming(b), upcoming: (b) => !b.paid && this.isUpcoming(b), overdue: (b) => this.isLate(b), due_soon: (b) => this.statusOf(b) === "due_soon" }[filter.status];
+    const status = { all: () => true, paid: (b) => b.paid, unpaid: (b) => isUnpaid(b, this.today()), upcoming: (b) => this.statusOf(b) === "upcoming", overdue: (b) => this.isLate(b), due_soon: (b) => this.statusOf(b) === "due_soon" }[filter.status];
     const found = this.confirmed.filter((b) =>
       (!filter.category || b.category === filter.category) && (!filter.provider || b.provider === filter.provider) && status(b)
       && !(past && this.isUpcoming(b)) && (!from || billDay(b) >= from) && (!to || billDay(b) <= to));
@@ -886,8 +875,8 @@ class UtilityBillsPanel extends HTMLElement {
   }
 
   /** Show a message above the page for a while. */
-  notice(text) {
-    const job = { text };
+  notice(text, error = false) {
+    const job = { text, error };
     this.jobs = [...this.jobs, job];
     this.showJobs();
     setTimeout(() => { this.jobs = this.jobs.filter((j) => j !== job); this.showJobs(); }, 10000);
@@ -1037,7 +1026,7 @@ class UtilityBillsPanel extends HTMLElement {
     } else if (dataset.tab) { this.tab = dataset.tab; this.close(); }
     else if (dataset.paid) {
       const bill = this.data.bills.find((b) => b.id === dataset.paid);
-      await this.call("set_paid", { bill_id: bill.id, paid: !bill.paid });
+      await this.tryCall("set_paid", { bill_id: bill.id, paid: !bill.paid });
     } else if (dataset.edit) this.edit(this.data.bills.find((b) => b.id === dataset.edit));
     else if ("new" in dataset) this.edit({ currency: this.data.currency });
     else if ("close" in dataset) this.close();

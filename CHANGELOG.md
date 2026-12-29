@@ -7,6 +7,12 @@
 - While Home Assistant starts, the page says so and shows your bills as soon as they are ready. Before, it said that Bills is not set up, and stayed like that until you reloaded it.
 - A page that was open during a restart keeps following changes afterwards.
 
+Fixed problems that were already in 0.5.0:
+
+- Reading bills with an AI Task entity works. Before, the AI never got the file, so every bill was read locally instead.
+- A bill for next month that is due within a week, such as a rent due on the 2nd, is now shown as **Due soon** and counts as unpaid. Before, it stayed **Upcoming** until its month began, and was missing from the unpaid total even when it was overdue.
+- You are told when a bill could not be marked as paid.
+
 ## 0.5.0
 
 - Look at any single month: choose **Choose a month** as the period of the overview. It shows each category next to the month before and the same month a year earlier, and lists the bills of that month.

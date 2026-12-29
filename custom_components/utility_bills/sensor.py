@@ -92,8 +92,7 @@ OVERALL: tuple[BillSensorDescription, ...] = (
             sum(
                 bill["amount"] or 0
                 for bill in d.unpaid
-                if bill["currency"] == d.currency
-                and not stats.is_upcoming(bill, d.today)
+                if bill["currency"] == d.currency and stats.is_unpaid(bill, d.today)
             ),
             2,
         ),
