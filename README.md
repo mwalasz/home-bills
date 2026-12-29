@@ -123,6 +123,11 @@ To look at one month, set the period to **Choose a month** and pick it, or step 
 months with the arrows. The bills of that month are listed below, and selecting one opens it.
 A bill that covers several months shows the part that belongs to this one.
 
+To change the colors of the categories, select **Colors** on the overview. There are twelve to
+choose from, picked to be easy to tell apart. They are the same for everyone who uses the page.
+
+<img src="docs/images/colors.png" width="560" alt="Choosing a color for each category">
+
 ## Sensors and automations
 
 | Sensor | Overall | Per category |

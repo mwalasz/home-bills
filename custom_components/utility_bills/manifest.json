@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/mwalasz/home-bills/issues",
   "requirements": ["pypdfium2==5.16.1"],
   "single_config_entry": true,
-  "version": "0.5.0"
+  "version": "0.6.0"
 }

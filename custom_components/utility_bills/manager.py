@@ -189,6 +189,8 @@ class BillManager:
         self.hass = hass
         self.entry = entry
         self.bills: dict[str, dict[str, Any]] = {}
+        # Category to the name of the colour a person chose for it.
+        self.colors: dict[str, str] = {}
         self.folder = Path(hass.config.path(DOMAIN))
         self._store: Store[dict[str, Any]] = Store(hass, 1, DOMAIN, private=True)
         # Statistic id to a fingerprint of what was last published under it.
@@ -199,6 +201,7 @@ class BillManager:
         data = await self._store.async_load() or {}
         self.bills = {bill["id"]: bill for bill in data.get("bills", [])}
         self._published = data.get("published", {})
+        self.colors = data.get("colors", {})
         for bill in self.bills.values():
             # Version 0.1.0 had no choice of what counts, and kept every file.
             bill.setdefault("count_cost", True)
@@ -519,10 +522,22 @@ class BillManager:
 
     async def _async_changed(self) -> None:
         self.publish_statistics()
+        await self._async_store()
+
+    async def _async_store(self) -> None:
         await self._store.async_save(
-            {"bills": list(self.bills.values()), "published": self._published}
+            {
+                "bills": list(self.bills.values()),
+                "published": self._published,
+                "colors": self.colors,
+            }
         )
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
+
+    async def async_set_colors(self, colors: dict[str, str]) -> None:
+        """Remember the colours of the categories. None means the usual ones."""
+        self.colors = colors
+        await self._async_store()
 
     # --- Long-term statistics -------------------------------------------------
 
